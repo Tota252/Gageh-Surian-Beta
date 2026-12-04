@@ -93,7 +93,7 @@ object FcmDiagnostics {
  */
 object FcmWorkerClient {
     private const val TAG = "GagehFcmWorker"
-    private const val WORKER_URL = "https://gageh-fcm-notif.totarahman2204.workers.dev"
+    private const val WORKER_URL = "https://gageh-push.totarahman2204.workers.dev"
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

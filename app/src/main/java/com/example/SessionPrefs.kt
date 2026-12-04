@@ -25,7 +25,12 @@ data class BackgroundSession(
         }
 
     val needsOngoingForegroundNotification: Boolean
-        get() = false
+        get() = when {
+            !isLoggedIn -> false
+            role == "driver" -> isOnline || hasActiveTransaction
+            role == "passenger" -> hasActiveTransaction
+            else -> false
+        }
 }
 
 object SessionPrefs {

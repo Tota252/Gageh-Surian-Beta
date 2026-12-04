@@ -55,6 +55,12 @@ object BackgroundFirestorePoller {
     private var lastPassengerHeartbeatMs: Long = 0L
 
     @Volatile
+    private var lastProfilePollMs: Long = 0L
+
+    @Volatile
+    private var lastAdminNotifPollMs: Long = 0L
+
+    @Volatile
     private var lastAppConfigPollMs: Long = 0L
 
     @Volatile
@@ -62,6 +68,9 @@ object BackgroundFirestorePoller {
 
     @Volatile
     private var lastPassengerRecoveryPollMs: Long = 0L
+
+    @Volatile
+    private var lastDriverRecoveryPollMs: Long = 0L
 
     @Volatile
     private var activeRingingCallTrxId: String = ""
@@ -86,38 +95,51 @@ object BackgroundFirestorePoller {
             if (!session.isLoggedIn || SessionPrefs.isAppForeground) return
 
             val nowMs = System.currentTimeMillis()
-            if ((nowMs - lastPollStartMs) < 350L) return
+            if ((nowMs - lastPollStartMs) < 2_500L) return
             lastPollStartMs = nowMs
 
             val token = getOrFetchAnonymousToken(appCtx)
-            val shouldPollAppConfig = (nowMs - lastAppConfigPollMs) >= 12_000L
-            val shouldPollTopups = (nowMs - lastDriverTopupPollMs) >= 3_000L
+            val shouldPollProfile = (nowMs - lastProfilePollMs) >= 20_000L
+            val shouldPollAdminNotif = (nowMs - lastAdminNotifPollMs) >= 45_000L
+            val shouldPollAppConfig = (nowMs - lastAppConfigPollMs) >= 300_000L
+            val shouldPollTopups = (nowMs - lastDriverTopupPollMs) >= 45_000L
 
             val otaForceRequested = coroutineScope {
                 val u1 = if (shouldPollAppConfig) {
                     lastAppConfigPollMs = nowMs
                     async(Dispatchers.IO) { pollAdminAppUpdateConfig(appCtx, session, token) }
                 } else null
-                val n1 = async(Dispatchers.IO) { pollAdminStatusNotifications(appCtx, session, token) }
+                val n1 = if (shouldPollAdminNotif) {
+                    lastAdminNotifPollMs = nowMs
+                    async(Dispatchers.IO) { pollAdminStatusNotifications(appCtx, session, token) }
+                } else null
 
                 if (session.role == "driver") {
-                    val p1 = async(Dispatchers.IO) { pollDriverProfile(appCtx, session, token) }
+                    val p1 = if (shouldPollProfile) {
+                        lastProfilePollMs = nowMs
+                        async(Dispatchers.IO) { pollDriverProfile(appCtx, session, token) }
+                    } else null
                     val p2 = if (shouldPollTopups) {
                         lastDriverTopupPollMs = nowMs
                         async(Dispatchers.IO) { pollDriverTopups(appCtx, session, token) }
                     } else null
-                    val p3 = async(Dispatchers.IO) { pollDriverOrders(appCtx, session, token) }
-                    p1.await()
+                    val p3 = if (session.isOnline || session.activeOrderId.isNotBlank()) {
+                        async(Dispatchers.IO) { pollDriverOrders(appCtx, session, token) }
+                    } else null
+                    p1?.await()
                     p2?.await()
-                    p3.await()
+                    p3?.await()
                 } else if (session.role == "passenger") {
-                    val p1 = async(Dispatchers.IO) { pollPassengerProfile(appCtx, session, token) }
+                    val p1 = if (shouldPollProfile) {
+                        lastProfilePollMs = nowMs
+                        async(Dispatchers.IO) { pollPassengerProfile(appCtx, session, token) }
+                    } else null
                     val p2 = async(Dispatchers.IO) { pollPassengerActiveOrder(appCtx, session, token) }
-                    p1.await()
+                    p1?.await()
                     p2.await()
                 }
                 val forceOta = u1?.await() == true
-                n1.await()
+                n1?.await()
 
                 val latestSession = SessionPrefs.getSession(appCtx)
                 val activeOrderId = latestSession.activeOrderId
@@ -144,8 +166,10 @@ object BackgroundFirestorePoller {
                 }
             }
 
-            runCatching {
-                OtaWebUpdateManager.checkAndApplyUpdateIfDue(appCtx, force = otaForceRequested)
+            if (shouldPollAppConfig || otaForceRequested) {
+                runCatching {
+                    OtaWebUpdateManager.checkAndApplyUpdateIfDue(appCtx, force = otaForceRequested)
+                }
             }
         }
     }
@@ -230,7 +254,7 @@ object BackgroundFirestorePoller {
 
         if (remoteOnline || session.activeOrderId.isNotBlank()) {
             val nowMs = System.currentTimeMillis()
-            if (nowMs - lastDriverHeartbeatMs >= 25_000L) {
+            if (nowMs - lastDriverHeartbeatMs >= 60_000L) {
                 lastDriverHeartbeatMs = nowMs
                 val patchBody = JSONObject().apply {
                     put("fields", JSONObject().apply {
@@ -304,7 +328,7 @@ object BackgroundFirestorePoller {
 
         if (session.activeOrderId.isNotBlank()) {
             val nowMs = System.currentTimeMillis()
-            if (nowMs - lastPassengerHeartbeatMs >= 25_000L) {
+            if (nowMs - lastPassengerHeartbeatMs >= 60_000L) {
                 lastPassengerHeartbeatMs = nowMs
                 val patchBody = JSONObject().apply {
                     put("fields", JSONObject().apply {
@@ -415,8 +439,7 @@ object BackgroundFirestorePoller {
     }
 
     private fun pollAdminStatusNotifications(context: Context, session: BackgroundSession, token: String?) {
-        val docs = listSubcollection(context, "status_notifications", token)
-            ?: runSingleFieldBooleanQuery(context, "status_notifications", "active", true, token)
+        val docs = runSingleFieldBooleanQuery(context, "status_notifications", "active", true, token, limit = 15)
             ?: return
         val nowMs = System.currentTimeMillis()
         for (doc in docs) {
@@ -509,7 +532,7 @@ object BackgroundFirestorePoller {
     }
 
     private fun pollDriverTopups(context: Context, session: BackgroundSession, token: String?) {
-        val docs = runSingleFieldQuery(context, "topups", "driverId", session.userId, token) ?: return
+        val docs = runSingleFieldQuery(context, "topups", "driverId", session.userId, token, limit = 10) ?: return
         for (doc in docs) {
             val fields = doc.optJSONObject("fields") ?: continue
             val trxId = readString(fields, "trxId").ifBlank { docNameId(doc) }
@@ -561,53 +584,19 @@ object BackgroundFirestorePoller {
     }
 
     private fun pollDriverOrders(context: Context, session: BackgroundSession, token: String?) {
-        val myDocs = runSingleFieldQuery(context, "orders", "driverId", session.userId, token)
-        var activeFound = false
         val fgExitMs = SessionPrefs.getLastForegroundExitMs(context).let {
             if (it > 0L) it else fallbackBaselineMs
         }
-        if (myDocs != null) {
-            for (doc in myDocs) {
-                val fields = doc.optJSONObject("fields") ?: continue
-                val trxId = readString(fields, "trxId").ifBlank { docNameId(doc) }
-                val status = readString(fields, "status")
-                if (status == "accepted" || status == "arrived") {
-                    activeFound = true
-                    SessionPrefs.updateTrackedOrder(context, trxId, status)
-                } else if (status == "cancelled") {
-                    val cancelledAt = readLong(fields, "cancelledAt", 0L)
-                    val isTrackedOrRecent = session.activeOrderId == trxId ||
-                        (cancelledAt > 0L && cancelledAt >= fgExitMs - 10_000L)
-                    if (isTrackedOrRecent) {
-                        val eventKey = "drv-cancel-$trxId"
-                        if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
-                            NotificationHelper.showStatusNotification(
-                                context,
-                                "Orderan Dibatalkan",
-                                "Pesanan aktif Anda ($trxId) telah dibatalkan.",
-                                eventKey,
-                                true,
-                                buildOrderJson(fields, trxId)
-                            )
-                        }
-                        if (session.activeOrderId == trxId) {
-                            SessionPrefs.updateTrackedOrder(context, "", "")
-                        }
-                    }
-                } else if (session.activeOrderId == trxId && status == "completed") {
-                    SessionPrefs.updateTrackedOrder(context, "", "")
-                }
-            }
-        }
-        if (!activeFound && session.activeOrderId.isNotBlank()) {
-            val activeDoc = fetchDocument(context, "orders/${session.activeOrderId}", token)
+        var currentActiveId = session.activeOrderId
+        if (currentActiveId.isNotBlank()) {
+            val activeDoc = fetchDocument(context, "orders/$currentActiveId", token)
             val fields = activeDoc?.optJSONObject("fields")
             if (fields != null) {
                 val st = readString(fields, "status")
                 if (st == "accepted" || st == "arrived") {
-                    activeFound = true
+                    SessionPrefs.updateTrackedOrder(context, currentActiveId, st)
                 } else if (st == "cancelled") {
-                    val eventKey = "drv-cancel-${session.activeOrderId}"
+                    val eventKey = "drv-cancel-$currentActiveId"
                     if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
                         NotificationHelper.showStatusNotification(
                             context,
@@ -615,29 +604,61 @@ object BackgroundFirestorePoller {
                             "Pesanan aktif Anda telah dibatalkan.",
                             eventKey,
                             true,
-                            buildOrderJson(fields, session.activeOrderId)
+                            buildOrderJson(fields, currentActiveId)
                         )
                     }
                     SessionPrefs.updateTrackedOrder(context, "", "")
+                    currentActiveId = ""
                 } else if (st == "completed" || st == "no_driver") {
                     SessionPrefs.updateTrackedOrder(context, "", "")
+                    currentActiveId = ""
+                }
+            }
+        } else {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastDriverRecoveryPollMs >= 45_000L) {
+                lastDriverRecoveryPollMs = nowMs
+                val myDocs = runSingleFieldQuery(context, "orders", "driverId", session.userId, token, limit = 5)
+                if (myDocs != null) {
+                    for (doc in myDocs) {
+                        val fields = doc.optJSONObject("fields") ?: continue
+                        val trxId = readString(fields, "trxId").ifBlank { docNameId(doc) }
+                        val status = readString(fields, "status")
+                        if (status == "accepted" || status == "arrived") {
+                            SessionPrefs.updateTrackedOrder(context, trxId, status)
+                            currentActiveId = trxId
+                            break
+                        } else if (status == "cancelled") {
+                            val cancelledAt = readLong(fields, "cancelledAt", 0L)
+                            if (cancelledAt > 0L && cancelledAt >= fgExitMs - 10_000L) {
+                                val eventKey = "drv-cancel-$trxId"
+                                if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
+                                    NotificationHelper.showStatusNotification(
+                                        context,
+                                        "Orderan Dibatalkan",
+                                        "Pesanan aktif Anda ($trxId) telah dibatalkan.",
+                                        eventKey,
+                                        true,
+                                        buildOrderJson(fields, trxId)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
 
         val refreshedSession = SessionPrefs.getSession(context)
-        if (refreshedSession.activeOrderId.isBlank() && refreshedSession.isOnline) {
-            val searchingDocs = runSingleFieldQuery(context, "orders", "targetDriverId", session.userId, token) ?: emptyList()
-            val generalSearching = runSingleFieldQuery(context, "orders", "status", "searching", token) ?: emptyList()
-            val combinedDocs = (searchingDocs + generalSearching).distinctBy { docNameId(it) }
-            for (doc in combinedDocs) {
+        if (currentActiveId.isBlank() && refreshedSession.activeOrderId.isBlank() && refreshedSession.isOnline) {
+            val searchingDocs = runSingleFieldQuery(context, "orders", "targetDriverId", session.userId, token, limit = 5)
+                ?: emptyList()
+            for (doc in searchingDocs) {
                 val fields = doc.optJSONObject("fields") ?: continue
                 val status = readString(fields, "status")
                 if (status != "searching") continue
                 val targetDriverId = readString(fields, "targetDriverId")
-                val candidateDrivers = readStringArray(fields, "candidateDrivers")
-                val isTargeted = targetDriverId == session.userId || candidateDrivers.contains(session.userId) || targetDriverId.isBlank()
-                if (!isTargeted) continue
+                if (targetDriverId != session.userId) continue
 
                 val trxId = readString(fields, "trxId").ifBlank { docNameId(doc) }
                 val offerSentAt = readLong(fields, "offerSentAt", 0L)
@@ -666,9 +687,9 @@ object BackgroundFirestorePoller {
         var trxId = session.activeOrderId
         if (trxId.isBlank()) {
             val nowMs = System.currentTimeMillis()
-            if (nowMs - lastPassengerRecoveryPollMs < 3_000L) return
+            if (nowMs - lastPassengerRecoveryPollMs < 45_000L) return
             lastPassengerRecoveryPollMs = nowMs
-            val paxOrders = runSingleFieldQuery(context, "orders", "paxId", session.userId, token) ?: return
+            val paxOrders = runSingleFieldQuery(context, "orders", "paxId", session.userId, token, limit = 5) ?: return
             for (d in paxOrders) {
                 val f = d.optJSONObject("fields") ?: continue
                 val st = readString(f, "status")
@@ -857,7 +878,7 @@ object BackgroundFirestorePoller {
 
     private fun pollIncomingChats(context: Context, session: BackgroundSession, trxId: String, token: String?) {
         val docs = queryRecentMessages(context, trxId, token)
-            ?: listSubcollection(context, "orders/$trxId/messages", token)
+            ?: listSubcollection(context, "orders/$trxId/messages", token, pageSize = 10)
             ?: return
         val isFirstBaseline = !baselinedChatOrders.contains(trxId)
         val fgExitMs = SessionPrefs.getLastForegroundExitMs(context).let {
@@ -1015,8 +1036,13 @@ object BackgroundFirestorePoller {
         return runCatching { JSONObject(raw) }.getOrNull()
     }
 
-    private fun listSubcollection(context: Context, relativePath: String, token: String?): List<JSONObject>? {
-        val raw = executeGet(context, "$FIRESTORE_BASE/$relativePath?pageSize=100", token) ?: return null
+    private fun listSubcollection(
+        context: Context,
+        relativePath: String,
+        token: String?,
+        pageSize: Int = 20
+    ): List<JSONObject>? {
+        val raw = executeGet(context, "$FIRESTORE_BASE/$relativePath?pageSize=$pageSize", token) ?: return null
         return runCatching {
             val json = JSONObject(raw)
             val arr = json.optJSONArray("documents") ?: return emptyList()
@@ -1036,7 +1062,7 @@ object BackgroundFirestorePoller {
                     put("field", JSONObject().put("fieldPath", "timestamp"))
                     put("direction", "DESCENDING")
                 }))
-                put("limit", 25)
+                put("limit", 5)
             })
         }
         val raw = executePost(context, "$FIRESTORE_BASE/orders/$trxId:runQuery", query.toString(), token)
@@ -1057,7 +1083,8 @@ object BackgroundFirestorePoller {
         collectionId: String,
         fieldPath: String,
         value: String,
-        token: String?
+        token: String?,
+        limit: Int? = null
     ): List<JSONObject>? {
         val query = JSONObject().apply {
             put("structuredQuery", JSONObject().apply {
@@ -1069,6 +1096,9 @@ object BackgroundFirestorePoller {
                         put("value", JSONObject().put("stringValue", value))
                     })
                 })
+                if (limit != null && limit > 0) {
+                    put("limit", limit)
+                }
             })
         }
         val raw = executePost(context, "$FIRESTORE_BASE:runQuery", query.toString(), token) ?: return null
@@ -1088,7 +1118,8 @@ object BackgroundFirestorePoller {
         collectionId: String,
         fieldPath: String,
         value: Boolean,
-        token: String?
+        token: String?,
+        limit: Int? = null
     ): List<JSONObject>? {
         val query = JSONObject().apply {
             put("structuredQuery", JSONObject().apply {
@@ -1100,6 +1131,9 @@ object BackgroundFirestorePoller {
                         put("value", JSONObject().put("booleanValue", value))
                     })
                 })
+                if (limit != null && limit > 0) {
+                    put("limit", limit)
+                }
             })
         }
         val raw = executePost(context, "$FIRESTORE_BASE:runQuery", query.toString(), token) ?: return null

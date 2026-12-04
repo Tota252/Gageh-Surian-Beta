@@ -157,12 +157,17 @@ class MainActivity : ComponentActivity() {
         )
 
         runCatching { NotificationHelper.ensureChannels(this) }
-        runCatching { FcmTokenManager.fetchAndCacheToken(this, forceSync = false) }
         viewModel.refreshPermissions(this)
         registerActivityResultLaunchers()
         captureNotificationIntent(intent)
         bindTaskWatcherService()
-        runCatching { BackgroundPollScheduler.cancelAll(this) }
+        val initialSession = SessionPrefs.getSession(this)
+        if (initialSession.needsOngoingForegroundNotification) {
+            runCatching { BackgroundMonitorService.startOrSync(this, wakeImmediately = false) }
+        } else {
+            BackgroundMonitorService.stop(this)
+        }
+        runCatching { BackgroundPollScheduler.syncSchedule(this) }
         if (OtaWebUpdateManager.hasPendingReload(this)) {
             OtaWebUpdateManager.clearPendingReload(this)
         }
@@ -292,8 +297,7 @@ class MainActivity : ComponentActivity() {
         SessionPrefs.isAppForeground = true
         runCatching { webView?.onResume() }
         viewModel.refreshPermissions(this)
-        runCatching { BackgroundPollScheduler.cancelAll(this) }
-        runCatching { FcmTokenManager.syncTokenToFirestoreIfNeeded(this) }
+        runCatching { BackgroundPollScheduler.onAppForegrounded(this) }
 
         val currentTag = lastCapturedNotifTag.ifBlank {
             intent?.getStringExtra(NotificationHelper.EXTRA_NOTIF_TAG).orEmpty()

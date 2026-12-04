@@ -356,7 +356,7 @@ object NotificationHelper {
             lower.startsWith("call-") || lower.contains("incoming-call") || typeLower.contains("call") -> CHANNEL_CALL
             lower.startsWith("chat-") || typeLower == "chat" -> CHANNEL_CHAT
             urgent || typeLower.contains("order") || typeLower == "broadcast" || typeLower == "admin" ||
-                lower.startsWith("inc-") || lower.startsWith("pax-") || lower.startsWith("fcm-order") ||
+                lower.startsWith("inc-") || lower.startsWith("pax-") ||
                 lower.startsWith("drv-") || lower.startsWith("topup-") || lower.startsWith("admin-") ||
                 lower.startsWith("acct-") || lower.startsWith("gageh-surian-test") -> CHANNEL_ORDER
             else -> CHANNEL_CHAT

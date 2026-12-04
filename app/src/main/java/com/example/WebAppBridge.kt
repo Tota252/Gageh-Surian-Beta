@@ -118,42 +118,6 @@ class WebAppBridge(
     }
 
     @JavascriptInterface
-    fun getFcmToken(): String {
-        val cached = FcmTokenManager.getCachedToken(context)
-        if (cached.isBlank()) {
-            FcmTokenManager.prefetchToken(context)
-        }
-        return cached
-    }
-
-    @JavascriptInterface
-    fun refreshAndSyncFcmToken(): String {
-        FcmTokenManager.fetchAndCacheToken(context, forceSync = true)
-        return FcmTokenManager.getCachedToken(context)
-    }
-
-    @JavascriptInterface
-    fun isFcmWorkerConfigured(): Boolean = FcmWorkerClient.isSecretConfigured()
-
-    @JavascriptInterface
-    fun sendFcmPushNotification(
-        targetToken: String,
-        title: String,
-        body: String,
-        type: String
-    ): Boolean {
-        val cleanToken = targetToken.trim()
-        if (cleanToken.isBlank()) return false
-        FcmWorkerClient.sendPushNotificationAsync(
-            targetToken = cleanToken,
-            title = title,
-            body = body,
-            type = type
-        )
-        return true
-    }
-
-    @JavascriptInterface
     fun syncBackgroundSession(
         role: String,
         userId: String,
@@ -175,9 +139,13 @@ class WebAppBridge(
             server = currentServer
         )
         SessionPrefs.saveSession(context, session)
-        FcmTokenManager.fetchAndCacheToken(context.applicationContext, forceSync = false)
         mainHandler.post {
-            BackgroundPollScheduler.cancelAll(context.applicationContext)
+            val appCtx = context.applicationContext
+            if (session.isLoggedIn) {
+                BackgroundPollScheduler.syncSchedule(appCtx)
+            } else {
+                BackgroundPollScheduler.cancelAll(appCtx)
+            }
         }
     }
 
@@ -233,7 +201,6 @@ class WebAppBridge(
     @JavascriptInterface
     fun clearBackgroundSession() {
         SessionPrefs.clearSession(context)
-        FcmTokenManager.clearSyncMarker(context)
         NotificationSoundPlayer.stopRinging(context)
         mainHandler.post {
             BackgroundPollScheduler.cancelAll(context.applicationContext)

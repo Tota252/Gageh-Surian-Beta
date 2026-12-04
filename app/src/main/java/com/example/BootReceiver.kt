@@ -8,10 +8,14 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val appCtx = context.applicationContext
         runCatching { NotificationHelper.ensureChannels(appCtx) }
-        runCatching { BackgroundPollScheduler.cancelAll(appCtx) }
         val session = SessionPrefs.getSession(appCtx)
-        if (session.isLoggedIn) {
-            runCatching { FcmTokenManager.fetchAndCacheToken(appCtx, forceSync = false) }
+        if (!session.isLoggedIn) return
+        runCatching {
+            if (session.needsOngoingForegroundNotification) {
+                BackgroundMonitorService.startOrSync(appCtx, wakeImmediately = true)
+            }
+            BackgroundPollScheduler.syncSchedule(appCtx)
+            BackgroundPollScheduler.scheduleNextAlarm(appCtx, session, delayOverrideMs = 2_000L)
         }
     }
 }

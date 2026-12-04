@@ -85,6 +85,30 @@ object BackgroundFirestorePoller {
         context?.let { SessionPrefs.markForegroundExit(it) }
     }
 
+    fun patchUserFcmToken(
+        context: Context,
+        collection: String,
+        userId: String,
+        fcmToken: String
+    ): Boolean {
+        val cleanCol = collection.trim()
+        val cleanId = userId.trim()
+        val cleanToken = fcmToken.trim()
+        if (cleanCol.isBlank() || cleanId.isBlank() || cleanToken.isBlank()) return false
+
+        val appCtx = context.applicationContext
+        val authToken = getOrFetchAnonymousToken(appCtx)
+        val url = "$FIRESTORE_BASE/$cleanCol/$cleanId" +
+            "?updateMask.fieldPaths=fcmToken&updateMask.fieldPaths=fcmTokenUpdatedAt"
+        val body = JSONObject().apply {
+            put("fields", JSONObject().apply {
+                put("fcmToken", JSONObject().put("stringValue", cleanToken))
+                put("fcmTokenUpdatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
+            })
+        }.toString()
+        return executePatch(appCtx, url, body, authToken) != null
+    }
+
     suspend fun pollOnce(context: Context) {
         val appCtx = context.applicationContext
         val initialSession = SessionPrefs.getSession(appCtx)

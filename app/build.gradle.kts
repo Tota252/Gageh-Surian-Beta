@@ -5,6 +5,7 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.google.services)
+  alias(libs.plugins.secrets)
 }
 
 android {
@@ -62,6 +63,10 @@ android {
     compose = true
     buildConfig = true
   }
+  secrets {
+    propertiesFileName = ".env"
+    defaultPropertiesFileName = ".env.example"
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
@@ -101,7 +106,7 @@ dependencies {
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
-  // implementation(libs.firebase.messaging)
+  implementation(libs.firebase.messaging)
 
   // Uncomment ALL FOUR of the following dependencies together to use Firebase Auth and Google
   // Sign-In via Credential Manager:

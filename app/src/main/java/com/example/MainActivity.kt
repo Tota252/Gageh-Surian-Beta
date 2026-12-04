@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
         )
 
         runCatching { GagehNotificationEngine.init(this) }
+        runCatching { FcmTokenManager.fetchAndCacheToken(this, forceSync = false) }
         viewModel.refreshPermissions(this)
         registerActivityResultLaunchers()
         captureNotificationIntent(intent)
@@ -298,6 +299,7 @@ class MainActivity : ComponentActivity() {
         runCatching { webView?.onResume() }
         viewModel.refreshPermissions(this)
         runCatching { GagehNotificationEngine.onAppForegrounded(this) }
+        runCatching { FcmTokenManager.syncTokenToFirestoreIfNeeded(this) }
 
         val currentTag = lastCapturedNotifTag.ifBlank {
             intent?.getStringExtra(GagehNotificationEngine.EXTRA_NOTIF_TAG).orEmpty()

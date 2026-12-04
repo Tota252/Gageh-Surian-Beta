@@ -118,6 +118,54 @@ class WebAppBridge(
     }
 
     @JavascriptInterface
+    fun getFcmToken(): String {
+        val cached = FcmTokenManager.getCachedToken(context)
+        if (cached.isBlank()) {
+            FcmTokenManager.prefetchToken(context)
+        }
+        return cached
+    }
+
+    @JavascriptInterface
+    fun refreshAndSyncFcmToken(): String {
+        FcmTokenManager.fetchAndCacheToken(context, forceSync = true)
+        return FcmTokenManager.getCachedToken(context)
+    }
+
+    @JavascriptInterface
+    fun isFcmWorkerConfigured(): Boolean = FcmWorkerClient.isSecretConfigured()
+
+    @JavascriptInterface
+    fun sendFcmPushNotification(
+        targetToken: String,
+        title: String,
+        body: String,
+        type: String
+    ): Boolean {
+        return sendFcmPushWithTrx(targetToken, title, body, type, "")
+    }
+
+    @JavascriptInterface
+    fun sendFcmPushWithTrx(
+        targetToken: String,
+        title: String,
+        body: String,
+        type: String,
+        trxId: String
+    ): Boolean {
+        val cleanToken = targetToken.trim()
+        if (cleanToken.isBlank()) return false
+        FcmWorkerClient.sendPushNotificationAsync(
+            targetToken = cleanToken,
+            title = title,
+            body = body,
+            type = type,
+            trxId = trxId.trim()
+        )
+        return true
+    }
+
+    @JavascriptInterface
     fun syncBackgroundSession(
         role: String,
         userId: String,
@@ -139,6 +187,7 @@ class WebAppBridge(
             server = currentServer
         )
         SessionPrefs.saveSession(context, session)
+        FcmTokenManager.fetchAndCacheToken(context.applicationContext, forceSync = false)
         mainHandler.post {
             val appCtx = context.applicationContext
             if (session.isLoggedIn) {
@@ -201,6 +250,7 @@ class WebAppBridge(
     @JavascriptInterface
     fun clearBackgroundSession() {
         SessionPrefs.clearSession(context)
+        FcmTokenManager.clearSyncMarker(context)
         GagehNotificationEngine.stopRinging(context)
         mainHandler.post {
             GagehNotificationEngine.cancelAllBackground(context.applicationContext)

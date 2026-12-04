@@ -139,6 +139,16 @@ class WebAppBridge(
             server = currentServer
         )
         SessionPrefs.saveSession(context, session)
+        runCatching {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    val token = task.result
+                    if (!token.isNullOrBlank()) {
+                        GagehFirebaseMessagingService.updateTokenOnServer(context, token)
+                    }
+                }
+            }
+        }
         mainHandler.post {
             val appCtx = context.applicationContext
             if (session.isLoggedIn) {

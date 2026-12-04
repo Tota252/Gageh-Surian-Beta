@@ -2,13 +2,19 @@ package com.example
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.util.Log
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailabilityLight
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,13 +31,50 @@ object FcmDiagnostics {
     @Volatile var lastFcmReceivedAtMs: Long = 0L
     @Volatile var lastFcmReceivedType: String = ""
 
+    fun checkGmsStatus(context: Context): Pair<Int, String> {
+        val code = runCatching {
+            GoogleApiAvailabilityLight.getInstance().isGooglePlayServicesAvailable(context.applicationContext)
+        }.getOrDefault(-1)
+        val label = when (code) {
+            ConnectionResult.SUCCESS -> "OK"
+            ConnectionResult.SERVICE_MISSING -> "Google Play Services tidak ada (SERVICE_MISSING)"
+            ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED -> "Google Play Services perlu update"
+            ConnectionResult.SERVICE_DISABLED -> "Google Play Services nonaktif"
+            ConnectionResult.SERVICE_INVALID -> "Google Play Services tidak valid (SERVICE_INVALID)"
+            ConnectionResult.SERVICE_UPDATING -> "Google Play Services sedang memperbarui"
+            else -> "Google Play Services bermasalah (kode=$code)"
+        }
+        return code to label
+    }
+
+    fun isLikelyEmulator(): Boolean {
+        val fp = Build.FINGERPRINT.lowercase()
+        val model = Build.MODEL.lowercase()
+        val brand = Build.BRAND.lowercase()
+        val device = Build.DEVICE.lowercase()
+        val hw = Build.HARDWARE.lowercase()
+        return fp.contains("generic") ||
+            fp.contains("emulator") ||
+            model.contains("sdk") ||
+            model.contains("emulator") ||
+            hw.contains("goldfish") ||
+            hw.contains("ranchu") ||
+            (brand.startsWith("generic") && device.startsWith("generic"))
+    }
+
     fun toJson(context: Context): String {
-        val token = FcmTokenManager.getCachedToken(context)
-        val session = SessionPrefs.getSession(context)
+        val appCtx = context.applicationContext
+        val token = FcmTokenManager.getCachedToken(appCtx)
+        val session = SessionPrefs.getSession(appCtx)
+        val (gmsCode, gmsLabel) = checkGmsStatus(appCtx)
         return JSONObject().apply {
             put("hasToken", token.isNotBlank())
             put("tokenPreview", if (token.length > 16) "${token.take(12)}...${token.takeLast(6)}" else token)
             put("secretConfigured", FcmWorkerClient.isSecretConfigured())
+            put("gmsAvailable", gmsCode == ConnectionResult.SUCCESS)
+            put("gmsCode", gmsCode)
+            put("gmsStatusText", gmsLabel)
+            put("isEmulator", isLikelyEmulator())
             put("lastTokenError", lastTokenError)
             put("lastTokenSyncStatus", lastTokenSyncStatus)
             put("lastWorkerHttpCode", lastWorkerHttpCode)
@@ -203,6 +246,30 @@ object FcmTokenManager {
         }
     }
 
+    fun ensureFirebaseInitialized(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        val existingApps = runCatching { FirebaseApp.getApps(appCtx) }.getOrNull()
+        if (!existingApps.isNullOrEmpty()) return true
+
+        val defaultInit = runCatching { FirebaseApp.initializeApp(appCtx) }.getOrNull()
+        if (defaultInit != null) return true
+
+        return runCatching {
+            val fallbackOptions = FirebaseOptions.Builder()
+                .setProjectId("gageh-surian")
+                .setApplicationId("1:156906661043:android:af2e3d561edca735487cc6")
+                .setApiKey("AIzaSyDUj0vSZPUZJ7-4RVCsWk6m-770kBd6iHc")
+                .setGcmSenderId("156906661043")
+                .setDatabaseUrl("https://gageh-surian-default-rtdb.firebaseio.com")
+                .setStorageBucket("gageh-surian.firebasestorage.app")
+                .build()
+            FirebaseApp.initializeApp(appCtx, fallbackOptions) != null
+        }.getOrElse { err ->
+            FcmDiagnostics.lastTokenError = err.message ?: "Gagal inisialisasi FirebaseApp"
+            false
+        }
+    }
+
     fun clearSyncMarker(context: Context) {
         val appCtx = context.applicationContext
         prefs(appCtx).edit()
@@ -211,6 +278,7 @@ object FcmTokenManager {
             .apply()
         FcmDiagnostics.lastTokenSyncStatus = "Sesi keluar"
         runCatching {
+            if (!ensureFirebaseInitialized(appCtx)) return@runCatching
             val fm = FirebaseMessaging.getInstance()
             fm.unsubscribeFromTopic(TOPIC_DRIVERS)
             fm.unsubscribeFromTopic(TOPIC_PASSENGERS)
@@ -221,11 +289,19 @@ object FcmTokenManager {
         fetchAndCacheToken(context.applicationContext, forceSync = false)
     }
 
-    fun fetchAndCacheToken(context: Context, forceSync: Boolean = false) {
+    fun fetchAndCacheToken(context: Context, forceSync: Boolean = false, attempt: Int = 0) {
         val appCtx = context.applicationContext
         runCatching {
-            if (com.google.firebase.FirebaseApp.getApps(appCtx).isEmpty()) {
-                com.google.firebase.FirebaseApp.initializeApp(appCtx)
+            if (!ensureFirebaseInitialized(appCtx)) {
+                if (FcmDiagnostics.lastTokenError.isBlank()) {
+                    FcmDiagnostics.lastTokenError = "FirebaseApp gagal diinisialisasi"
+                }
+                return@runCatching
+            }
+            val (gmsCode, gmsLabel) = FcmDiagnostics.checkGmsStatus(appCtx)
+            if (gmsCode != ConnectionResult.SUCCESS) {
+                FcmDiagnostics.lastTokenError = gmsLabel
+                return@runCatching
             }
             FirebaseMessaging.getInstance().token
                 .addOnSuccessListener { token ->
@@ -239,18 +315,36 @@ object FcmTokenManager {
                     }
                 }
                 .addOnFailureListener { err ->
-                    FcmDiagnostics.lastTokenError = err.message ?: "Gagal mengambil token FCM"
+                    FcmDiagnostics.lastTokenError = formatTokenError(appCtx, err)
+                    if (attempt < 2) {
+                        syncScope.launch {
+                            delay(1_500L)
+                            fetchAndCacheToken(appCtx, forceSync = forceSync, attempt = attempt + 1)
+                        }
+                    }
                 }
         }.onFailure { err ->
-            FcmDiagnostics.lastTokenError = err.message ?: "FirebaseMessaging belum siap"
+            FcmDiagnostics.lastTokenError = formatTokenError(appCtx, err)
         }
         syncTopicSubscriptions(appCtx)
+    }
+
+    private fun formatTokenError(context: Context, err: Throwable): String {
+        val (gmsCode, gmsLabel) = FcmDiagnostics.checkGmsStatus(context)
+        if (gmsCode != ConnectionResult.SUCCESS) {
+            return gmsLabel
+        }
+        val msg = err.message.orEmpty().ifBlank { err.javaClass.simpleName }
+        val causeMsg = err.cause?.message?.takeIf { it.isNotBlank() && it != msg }
+        return if (causeMsg != null) "$msg ($causeMsg)" else msg
     }
 
     fun sendSelfTestPush(context: Context): Boolean {
         val appCtx = context.applicationContext
         val cached = getCachedToken(appCtx)
         if (cached.isNotBlank()) {
+            FcmDiagnostics.lastWorkerHttpCode = 0
+            FcmDiagnostics.lastWorkerDetail = "Mengirim ke Cloudflare Worker..."
             FcmWorkerClient.sendPushNotificationAsync(
                 targetToken = cached,
                 title = "Tes Push FCM Berhasil!",
@@ -260,8 +354,16 @@ object FcmTokenManager {
             return true
         }
         runCatching {
-            if (com.google.firebase.FirebaseApp.getApps(appCtx).isEmpty()) {
-                com.google.firebase.FirebaseApp.initializeApp(appCtx)
+            if (!ensureFirebaseInitialized(appCtx)) {
+                if (FcmDiagnostics.lastTokenError.isBlank()) {
+                    FcmDiagnostics.lastTokenError = "FirebaseApp gagal diinisialisasi"
+                }
+                return@runCatching
+            }
+            val (gmsCode, gmsLabel) = FcmDiagnostics.checkGmsStatus(appCtx)
+            if (gmsCode != ConnectionResult.SUCCESS) {
+                FcmDiagnostics.lastTokenError = gmsLabel
+                return@runCatching
             }
             FirebaseMessaging.getInstance().token
                 .addOnSuccessListener { token ->
@@ -270,6 +372,8 @@ object FcmTokenManager {
                     if (clean.isNotBlank()) {
                         cacheToken(appCtx, clean)
                         syncTokenToFirestoreIfNeeded(appCtx, forceSync = true, knownToken = clean)
+                        FcmDiagnostics.lastWorkerHttpCode = 0
+                        FcmDiagnostics.lastWorkerDetail = "Mengirim ke Cloudflare Worker..."
                         FcmWorkerClient.sendPushNotificationAsync(
                             targetToken = clean,
                             title = "Tes Push FCM Berhasil!",
@@ -281,10 +385,10 @@ object FcmTokenManager {
                     }
                 }
                 .addOnFailureListener { err ->
-                    FcmDiagnostics.lastTokenError = err.message ?: "Gagal mengambil token FCM"
+                    FcmDiagnostics.lastTokenError = formatTokenError(appCtx, err)
                 }
         }.onFailure { err ->
-            FcmDiagnostics.lastTokenError = err.message ?: "FirebaseMessaging belum siap"
+            FcmDiagnostics.lastTokenError = formatTokenError(appCtx, err)
         }
         return false
     }
@@ -344,6 +448,7 @@ object FcmTokenManager {
         if (desiredSig == prevSig) return
 
         runCatching {
+            if (!ensureFirebaseInitialized(appCtx)) return@runCatching
             val fm = FirebaseMessaging.getInstance()
             fm.subscribeToTopic(TOPIC_ALL)
             when (session.role) {
@@ -372,6 +477,12 @@ object FcmTokenManager {
  * notifikasi sepenuhnya ke modul terisolasi `GagehNotificationEngine.notify(...)`.
  */
 class GagehFirebaseMessagingService : FirebaseMessagingService() {
+
+    override fun onCreate() {
+        super.onCreate()
+        runCatching { FcmTokenManager.ensureFirebaseInitialized(applicationContext) }
+        runCatching { GagehNotificationEngine.init(applicationContext) }
+    }
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)

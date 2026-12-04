@@ -34,6 +34,16 @@ jobs:
               -dname "CN=Gageh Surian, OU=Dev, O=Gageh Surian, L=Solok, S=Sumbar, C=ID"
           fi
 
+      - name: Configure Secrets Env
+        env:
+          FCM_WORKER_SECRET: ${{ secrets.FCM_WORKER_SECRET }}
+        run: |
+          if [ -n "$FCM_WORKER_SECRET" ]; then
+            printf "FCM_WORKER_SECRET=%s\n" "$FCM_WORKER_SECRET" > .env
+          else
+            echo "::warning::GitHub Secret FCM_WORKER_SECRET belum diisi di Settings -> Secrets and variables -> Actions."
+          fi
+
       - name: Build Debug APK
         run: |
           set -o pipefail

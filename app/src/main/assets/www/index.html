@@ -1708,20 +1708,38 @@
                 }
                 if (sent) {
                     if (hasDiagBridge) {
-                        await new Promise(r => setTimeout(r, 2800));
+                        let diag = {};
+                        let fcmReceivedNew = false;
+                        for (let attempt = 0; attempt < 10; attempt++) {
+                            await new Promise(r => setTimeout(r, 600));
+                            try {
+                                diag = JSON.parse(window.AndroidBridge.getFcmDiagnosticsJson() || '{}');
+                            } catch (_) {}
+                            fcmReceivedNew = Number(diag.lastFcmReceivedAtMs || 0) > Number(beforeDiag.lastFcmReceivedAtMs || 0);
+                            if (fcmReceivedNew) break;
+                            if (!diag.secretConfigured && attempt >= 2) break;
+                            if (diag.gmsAvailable === false && attempt >= 1) break;
+                            if (Number(diag.lastWorkerHttpCode || 0) >= 400 || Number(diag.lastWorkerHttpCode || 0) === -1) break;
+                        }
                         try {
-                            const diag = JSON.parse(window.AndroidBridge.getFcmDiagnosticsJson() || '{}');
-                            const tokenOk = diag.hasToken ? `Ada (${diag.tokenPreview || ''})` : `Kosong (${diag.lastTokenError || 'belum siap'})`;
-                            const secretOk = diag.secretConfigured ? 'Terpasang' : 'BELUM DIISI di Secrets AI Studio';
+                            const gmsUnavailable = diag.gmsAvailable === false;
+                            const tokenOk = diag.hasToken
+                                ? `Ada (${diag.tokenPreview || ''})`
+                                : (gmsUnavailable
+                                    ? `Tidak didukung di perangkat ini (${diag.gmsStatusText || 'Google Play Services tidak ada'})`
+                                    : `Kosong (${diag.lastTokenError || 'belum siap'})`);
+                            const secretOk = diag.secretConfigured ? 'Terpasang' : 'BELUM DIISI (isi di Secrets AI Studio / GitHub Actions)';
                             const workerStatus = diag.lastWorkerDetail || 'Menunggu';
-                            const fcmReceivedNew = Number(diag.lastFcmReceivedAtMs || 0) > Number(beforeDiag.lastFcmReceivedAtMs || 0);
                             const fcmRecv = fcmReceivedNew || Number(diag.lastFcmReceivedAtMs || 0) > 0
                                 ? 'MASUK (Diterima HP!)'
                                 : 'BELUM MASUK ke HP';
                             const allOk = !!(diag.hasToken && diag.secretConfigured && Number(diag.lastWorkerHttpCode) >= 200 && Number(diag.lastWorkerHttpCode) < 300 && fcmReceivedNew);
+                            const extraHint = (!diag.hasToken && (gmsUnavailable || diag.isEmulator))
+                                ? '\n\nCatatan: Emulator tanpa Google Play Services (seperti emulator preview browser) memang tidak bisa menerbitkan token FCM Google. Uji Push FCM di HP Android asli yang memiliki Google Play Store.'
+                                : '';
                             showDialog(
                                 allOk ? 'Hasil Tes Notifikasi & FCM (SUKSES)' : 'Hasil Tes FCM (PERLU CEK)',
-                                `1. Notifikasi Lokal: Aktif\n2. Token FCM HP: ${tokenOk}\n3. Secret APK: ${secretOk}\n4. Sinkron Firestore: ${diag.lastTokenSyncStatus || '-'}\n5. Cloudflare Worker: ${workerStatus}\n6. Sinyal Push FCM: ${fcmRecv}`,
+                                `1. Notifikasi Lokal: Aktif\n2. Token FCM HP: ${tokenOk}\n3. Secret APK: ${secretOk}\n4. Sinkron Firestore: ${diag.lastTokenSyncStatus || '-'}\n5. Cloudflare Worker: ${workerStatus}\n6. Sinyal Push FCM: ${fcmRecv}${extraHint}`,
                                 allOk ? 'info' : 'error'
                             );
                             return;

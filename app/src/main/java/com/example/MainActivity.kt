@@ -156,18 +156,18 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
 
-        runCatching { NotificationHelper.ensureChannels(this) }
+        runCatching { GagehNotificationEngine.init(this) }
         viewModel.refreshPermissions(this)
         registerActivityResultLaunchers()
         captureNotificationIntent(intent)
         bindTaskWatcherService()
         val initialSession = SessionPrefs.getSession(this)
         if (initialSession.needsOngoingForegroundNotification) {
-            runCatching { BackgroundMonitorService.startOrSync(this, wakeImmediately = false) }
+            runCatching { GagehNotificationEngine.startOrSyncForegroundService(this, wakeImmediately = false) }
         } else {
-            BackgroundMonitorService.stop(this)
+            GagehNotificationEngine.stopForegroundService(this)
         }
-        runCatching { BackgroundPollScheduler.syncSchedule(this) }
+        runCatching { GagehNotificationEngine.syncBackgroundState(this) }
         if (OtaWebUpdateManager.hasPendingReload(this)) {
             OtaWebUpdateManager.clearPendingReload(this)
         }
@@ -297,13 +297,13 @@ class MainActivity : ComponentActivity() {
         SessionPrefs.isAppForeground = true
         runCatching { webView?.onResume() }
         viewModel.refreshPermissions(this)
-        runCatching { BackgroundPollScheduler.onAppForegrounded(this) }
+        runCatching { GagehNotificationEngine.onAppForegrounded(this) }
 
         val currentTag = lastCapturedNotifTag.ifBlank {
-            intent?.getStringExtra(NotificationHelper.EXTRA_NOTIF_TAG).orEmpty()
+            intent?.getStringExtra(GagehNotificationEngine.EXTRA_NOTIF_TAG).orEmpty()
         }
         if (!currentTag.startsWith("call-") && !viewModel.uiState.value.isInVoiceCall) {
-            NotificationSoundPlayer.stopRinging(this)
+            GagehNotificationEngine.stopRinging(this)
         }
         lastCapturedNotifTag = ""
 
@@ -351,9 +351,9 @@ class MainActivity : ComponentActivity() {
         }
         runCatching {
             if (wasForeground) {
-                BackgroundPollScheduler.onAppBackgrounded(this)
+                GagehNotificationEngine.onAppBackgrounded(this)
             } else {
-                BackgroundPollScheduler.syncSchedule(this)
+                GagehNotificationEngine.syncBackgroundState(this)
             }
         }
         super.onPause()
@@ -376,9 +376,9 @@ class MainActivity : ComponentActivity() {
         unbindTaskWatcherService()
         runCatching {
             if (wasForeground) {
-                BackgroundPollScheduler.onAppBackgrounded(applicationContext)
+                GagehNotificationEngine.onAppBackgrounded(applicationContext)
             } else {
-                BackgroundPollScheduler.syncSchedule(applicationContext)
+                GagehNotificationEngine.syncBackgroundState(applicationContext)
             }
         }
         unregisterNetworkMonitor()
@@ -402,19 +402,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureNotificationIntent(intent: Intent?) {
-        val tag = intent?.getStringExtra(NotificationHelper.EXTRA_NOTIF_TAG)?.trim().orEmpty()
+        val tag = intent?.getStringExtra(GagehNotificationEngine.EXTRA_NOTIF_TAG)?.trim().orEmpty()
         if (tag.isBlank() || tag == "bg-monitor") return
-        val title = intent?.getStringExtra(NotificationHelper.EXTRA_NOTIF_TITLE).orEmpty()
-        val body = intent?.getStringExtra(NotificationHelper.EXTRA_NOTIF_BODY).orEmpty()
-        val trxId = intent?.getStringExtra(NotificationHelper.EXTRA_NOTIF_TRX_ID).orEmpty()
-        val payloadJson = intent?.getStringExtra(NotificationHelper.EXTRA_NOTIF_PAYLOAD).orEmpty()
+        val title = intent?.getStringExtra(GagehNotificationEngine.EXTRA_NOTIF_TITLE).orEmpty()
+        val body = intent?.getStringExtra(GagehNotificationEngine.EXTRA_NOTIF_BODY).orEmpty()
+        val trxId = intent?.getStringExtra(GagehNotificationEngine.EXTRA_NOTIF_TRX_ID).orEmpty()
+        val payloadJson = intent?.getStringExtra(GagehNotificationEngine.EXTRA_NOTIF_PAYLOAD).orEmpty()
         lastCapturedNotifTag = tag
         if (!tag.startsWith("call-")) {
-            NotificationSoundPlayer.stopRinging(this)
+            GagehNotificationEngine.stopRinging(this)
         }
         pendingNotifClick = PendingNotifClick(tag, title, body, trxId, payloadJson)
-        intent?.removeExtra(NotificationHelper.EXTRA_NOTIF_TAG)
-        intent?.removeExtra(NotificationHelper.EXTRA_NOTIF_PAYLOAD)
+        intent?.removeExtra(GagehNotificationEngine.EXTRA_NOTIF_TAG)
+        intent?.removeExtra(GagehNotificationEngine.EXTRA_NOTIF_PAYLOAD)
     }
 
     private fun dispatchPendingNotifClick(): Boolean {
@@ -487,7 +487,7 @@ class MainActivity : ComponentActivity() {
 
     private fun bindTaskWatcherService() {
         runCatching {
-            val intent = Intent(this, AppTaskWatcherService::class.java)
+            val intent = Intent(this, GagehTaskWatcherService::class.java)
             bindService(intent, taskWatcherConnection, Context.BIND_AUTO_CREATE)
         }
     }
@@ -539,7 +539,7 @@ class MainActivity : ComponentActivity() {
             if (locGranted) {
                 evaluateJs("if (typeof window.onAndroidLocationPermissionGranted === 'function') window.onAndroidLocationPermissionGranted(); else if (typeof window.refreshLocation === 'function') window.refreshLocation(false);")
             }
-            val notifGranted = NotificationHelper.hasNotificationPermission(this)
+            val notifGranted = GagehNotificationEngine.hasNotificationPermission(this)
             evaluateJs("if (typeof window.onAndroidNotifPermissionResult === 'function') window.onAndroidNotifPermissionResult(${notifGranted});")
             notifyWebPermissionStateChanged()
         }
@@ -573,7 +573,7 @@ class MainActivity : ComponentActivity() {
             ActivityResultContracts.RequestPermission()
         ) { granted ->
             viewModel.refreshPermissions(this)
-            val finalGranted = granted && NotificationHelper.hasNotificationPermission(this)
+            val finalGranted = granted && GagehNotificationEngine.hasNotificationPermission(this)
             evaluateJs("if (typeof window.onAndroidNotifPermissionResult === 'function') window.onAndroidNotifPermissionResult(${finalGranted});")
             notifyWebPermissionStateChanged()
         }
@@ -636,7 +636,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestNotifPermissionInternal() {
-        if (NotificationHelper.hasNotificationPermission(this)) {
+        if (GagehNotificationEngine.hasNotificationPermission(this)) {
             evaluateJs("if (typeof window.onAndroidNotifPermissionResult === 'function') window.onAndroidNotifPermissionResult(true);")
             notifyWebPermissionStateChanged()
             return
@@ -649,25 +649,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openAppSettings() {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.fromParts("package", packageName, null)
-        }
-        runCatching { startActivity(intent) }
-    }
+    private fun openAppSettings() = GagehNotificationEngine.openAppSettings(this)
 
-    private fun openAppNotificationSettings() {
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            }
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", packageName, null)
-            }
-        }
-        runCatching { startActivity(intent) }
-    }
+    private fun openAppNotificationSettings() = GagehNotificationEngine.openAppNotificationSettings(this)
 
     private fun openNetworkSettings() {
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

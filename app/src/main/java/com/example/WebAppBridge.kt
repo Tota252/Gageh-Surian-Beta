@@ -73,7 +73,7 @@ class WebAppBridge(
 
     @JavascriptInterface
     fun hasNotificationPermission(): Boolean =
-        NotificationHelper.hasNotificationPermission(context)
+        GagehNotificationEngine.hasNotificationPermission(context)
 
     @JavascriptInterface
     fun requestNotificationPermission() {
@@ -85,7 +85,7 @@ class WebAppBridge(
         if (tag.isNotBlank()) {
             SessionPrefs.markEventSeen(context, tag)
         }
-        return NotificationHelper.showStatusNotification(context, title, body, tag, urgent)
+        return GagehNotificationEngine.notify(context, title, body, tag, urgent)
     }
 
     @JavascriptInterface
@@ -99,22 +99,22 @@ class WebAppBridge(
         if (tag.isNotBlank()) {
             SessionPrefs.markEventSeen(context, tag)
         }
-        return NotificationHelper.showStatusNotification(context, title, body, tag, urgent, payloadJson)
+        return GagehNotificationEngine.notify(context, title, body, tag, urgent, payloadJson)
     }
 
     @JavascriptInterface
     fun playNotificationSound(kind: String) {
-        NotificationSoundPlayer.playOneShot(context, kind)
+        GagehNotificationEngine.playSound(context, kind)
     }
 
     @JavascriptInterface
     fun startRingtone(kind: String) {
-        NotificationSoundPlayer.startRinging(context, kind, maxDurationMs = 35_000L)
+        GagehNotificationEngine.startRinging(context, kind, maxDurationMs = 35_000L)
     }
 
     @JavascriptInterface
     fun stopRingtone() {
-        NotificationSoundPlayer.stopRinging(context)
+        GagehNotificationEngine.stopRinging(context)
     }
 
     @JavascriptInterface
@@ -142,9 +142,9 @@ class WebAppBridge(
         mainHandler.post {
             val appCtx = context.applicationContext
             if (session.isLoggedIn) {
-                BackgroundPollScheduler.syncSchedule(appCtx)
+                GagehNotificationEngine.syncBackgroundState(appCtx)
             } else {
-                BackgroundPollScheduler.cancelAll(appCtx)
+                GagehNotificationEngine.cancelAllBackground(appCtx)
             }
         }
     }
@@ -201,9 +201,9 @@ class WebAppBridge(
     @JavascriptInterface
     fun clearBackgroundSession() {
         SessionPrefs.clearSession(context)
-        NotificationSoundPlayer.stopRinging(context)
+        GagehNotificationEngine.stopRinging(context)
         mainHandler.post {
-            BackgroundPollScheduler.cancelAll(context.applicationContext)
+            GagehNotificationEngine.cancelAllBackground(context.applicationContext)
         }
     }
 
@@ -265,46 +265,30 @@ class WebAppBridge(
 
     @JavascriptInterface
     fun canScheduleExactBackgroundAlarms(): Boolean =
-        BackgroundPollScheduler.canScheduleExactAlarms(context)
+        GagehNotificationEngine.canScheduleExactAlarms(context)
 
     @JavascriptInterface
     fun isBatteryOptimizationIgnored(): Boolean =
-        BackgroundPollScheduler.isIgnoringBatteryOptimizations(context)
+        GagehNotificationEngine.isIgnoringBatteryOptimizations(context)
+
+    @JavascriptInterface
+    fun requestIgnoreBatteryOptimization() {
+        mainHandler.post {
+            GagehNotificationEngine.requestIgnoreBatteryOptimization(context)
+        }
+    }
 
     @JavascriptInterface
     fun openBatteryOptimizationSettings() {
         mainHandler.post {
-            runCatching {
-                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                } else {
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", context.packageName, null)
-                    }
-                }.apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-            }.onFailure {
-                openAppSettings()
-            }
+            GagehNotificationEngine.openBatteryOptimizationSettings(context)
         }
     }
 
     @JavascriptInterface
     fun requestExactBackgroundAlarmPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            mainHandler.post {
-                runCatching {
-                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                        data = Uri.fromParts("package", context.packageName, null)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                }.onFailure {
-                    openAppSettings()
-                }
-            }
+        mainHandler.post {
+            GagehNotificationEngine.requestExactAlarmPermission(context)
         }
     }
 
@@ -315,7 +299,7 @@ class WebAppBridge(
             val am = audioManager ?: return@post
             try {
                 if (inCall) {
-                    NotificationSoundPlayer.stopRinging(context)
+                    GagehNotificationEngine.stopRinging(context)
                     requestCallAudioFocus(am)
                     am.mode = AudioManager.MODE_IN_COMMUNICATION
                     applySpeakerRouting(am, speakerOn)
@@ -355,34 +339,19 @@ class WebAppBridge(
     @JavascriptInterface
     fun openAppSettings() {
         mainHandler.post {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", context.packageName, null)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            runCatching { context.startActivity(intent) }
+            GagehNotificationEngine.openAppSettings(context)
         }
     }
 
     @JavascriptInterface
     fun openAppNotificationSettings() {
         mainHandler.post {
-            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                }
-            } else {
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.fromParts("package", context.packageName, null)
-                }
-            }.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            runCatching { context.startActivity(intent) }
+            GagehNotificationEngine.openAppNotificationSettings(context)
         }
     }
 
     fun releaseAudioState() {
-        NotificationSoundPlayer.stopRinging(context)
+        GagehNotificationEngine.stopRinging(context)
         val am = audioManager ?: return
         try {
             clearSpeakerRouting(am)

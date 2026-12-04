@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
 
@@ -63,31 +65,31 @@
         </activity>
 
         <service
-            android:name=".AppTaskWatcherService"
+            android:name=".GagehTaskWatcherService"
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false" />
 
         <service
-            android:name=".BackgroundMonitorService"
+            android:name=".GagehNotificationService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging"
             android:stopWithTask="false" />
 
         <service
-            android:name=".BackgroundPollJobService"
+            android:name=".GagehBackgroundPollJobService"
             android:enabled="true"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver
-            android:name=".BackgroundPollReceiver"
+            android:name=".GagehBackgroundPollReceiver"
             android:enabled="true"
             android:exported="false" />
 
         <receiver
-            android:name=".BootReceiver"
+            android:name=".GagehBootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
@@ -100,7 +102,7 @@
         </receiver>
 
         <receiver
-            android:name=".StopRingingReceiver"
+            android:name=".GagehStopRingingReceiver"
             android:enabled="true"
             android:exported="false" />
     </application>

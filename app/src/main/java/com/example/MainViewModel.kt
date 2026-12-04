@@ -57,7 +57,7 @@ class MainViewModel : ViewModel() {
             context,
             Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
-        val notif = NotificationHelper.hasNotificationPermission(context)
+        val notif = GagehNotificationEngine.hasNotificationPermission(context)
 
         _uiState.update {
             it.copy(

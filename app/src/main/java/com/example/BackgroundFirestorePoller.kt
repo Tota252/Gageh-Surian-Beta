@@ -149,8 +149,8 @@ object BackgroundFirestorePoller {
                     c1.await()
                     c2.await()
                 } else if (activeRingingCallTag.isNotBlank()) {
-                    NotificationSoundPlayer.stopRinging(appCtx)
-                    NotificationHelper.cancelNotificationByTag(appCtx, activeRingingCallTag)
+                    GagehNotificationEngine.stopRinging(appCtx)
+                    GagehNotificationEngine.cancel(appCtx, activeRingingCallTag)
                     activeRingingCallTag = ""
                     activeRingingCallTrxId = ""
                 }
@@ -159,10 +159,10 @@ object BackgroundFirestorePoller {
 
             val postPollSession = SessionPrefs.getSession(appCtx)
             if (!SessionPrefs.isAppForeground) {
-                if (postPollSession.needsOngoingForegroundNotification && !BackgroundMonitorService.isServiceRunning) {
-                    BackgroundMonitorService.startOrSync(appCtx, wakeImmediately = false)
-                } else if (!postPollSession.needsOngoingForegroundNotification && BackgroundMonitorService.isServiceRunning) {
-                    BackgroundMonitorService.stop(appCtx)
+                if (postPollSession.needsOngoingForegroundNotification && !GagehNotificationEngine.isForegroundServiceRunning()) {
+                    GagehNotificationEngine.startOrSyncForegroundService(appCtx, wakeImmediately = false)
+                } else if (!postPollSession.needsOngoingForegroundNotification && GagehNotificationEngine.isForegroundServiceRunning()) {
+                    GagehNotificationEngine.stopForegroundService(appCtx)
                 }
             }
 
@@ -198,7 +198,7 @@ object BackgroundFirestorePoller {
             val suspendedAt = readLong(fields, "suspendedAt", 0L)
             val suspendKey = "acct-suspend-${session.userId}-$suspendedAt"
             if (SessionPrefs.markEventSeen(context, suspendKey) && !SessionPrefs.isAppForeground) {
-                NotificationHelper.showStatusNotification(
+                GagehNotificationEngine.notify(
                     context,
                     "Akun Driver Disuspend",
                     "$reason Hubungi Customer Service di pojok kanan bawah.",
@@ -213,7 +213,7 @@ object BackgroundFirestorePoller {
         if (deleted) {
             val eventKey = "acct-deleted-${session.userId}"
             if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
-                NotificationHelper.showStatusNotification(
+                GagehNotificationEngine.notify(
                     context,
                     "Akun Dinonaktifkan",
                     "Akun Gageh Surian ini telah dinonaktifkan oleh Admin Kontrol.",
@@ -222,7 +222,7 @@ object BackgroundFirestorePoller {
                 )
             }
             SessionPrefs.clearSession(context)
-            BackgroundPollScheduler.cancelAll(context)
+            GagehNotificationEngine.cancelAllBackground(context)
             return
         }
 
@@ -239,7 +239,7 @@ object BackgroundFirestorePoller {
             val diff = nextBalance - prevKnown
             val eventKey = "drv-bal-${session.userId}-${prevKnown}-to-$nextBalance"
             if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
-                NotificationHelper.showStatusNotification(
+                GagehNotificationEngine.notify(
                     context,
                     "Saldo Driver Bertambah!",
                     "Saldo akun Anda bertambah Rp ${formatRupiah(diff)}. Total saldo sekarang: Rp ${formatRupiah(nextBalance)}.",
@@ -298,7 +298,7 @@ object BackgroundFirestorePoller {
             val suspendedAt = readLong(fields, "suspendedAt", 0L)
             val suspendKey = "acct-suspend-${session.userId}-$suspendedAt"
             if (SessionPrefs.markEventSeen(context, suspendKey) && !SessionPrefs.isAppForeground) {
-                NotificationHelper.showStatusNotification(
+                GagehNotificationEngine.notify(
                     context,
                     "Akun Penumpang Disuspend",
                     "$reason Hubungi Customer Service di pojok kanan bawah.",
@@ -313,7 +313,7 @@ object BackgroundFirestorePoller {
         if (deleted) {
             val eventKey = "acct-deleted-${session.userId}"
             if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
-                NotificationHelper.showStatusNotification(
+                GagehNotificationEngine.notify(
                     context,
                     "Akun Dinonaktifkan",
                     "Akun Gageh Surian ini telah dinonaktifkan oleh Admin Kontrol.",
@@ -322,7 +322,7 @@ object BackgroundFirestorePoller {
                 )
             }
             SessionPrefs.clearSession(context)
-            BackgroundPollScheduler.cancelAll(context)
+            GagehNotificationEngine.cancelAllBackground(context)
             return
         }
 
@@ -433,7 +433,7 @@ object BackgroundFirestorePoller {
                 val msg = readString(fields, "message").ifBlank {
                     "Versi terbaru Gageh Surian tersedia. Ketuk untuk update di www.gagehsurian.my.id."
                 }
-                NotificationHelper.showStatusNotification(context, title, msg, updKey, true)
+                GagehNotificationEngine.notify(context, title, msg, updKey, true)
             }
         }
     }
@@ -482,7 +482,7 @@ object BackgroundFirestorePoller {
                     put("title", notifTitle)
                     put("message", notifMsg)
                 }.toString()
-                NotificationHelper.showStatusNotification(context, notifTitle, notifMsg, eventKey, true, payload)
+                GagehNotificationEngine.notify(context, notifTitle, notifMsg, eventKey, true, payload)
             }
 
             val deliveredTo = readStringArray(fields, "deliveredTo")
@@ -558,7 +558,7 @@ object BackgroundFirestorePoller {
             if (recentPendingTransition && status == "approved") {
                 val key = "topup-ok-$trxId"
                 if (SessionPrefs.markEventSeen(context, key) && !SessionPrefs.isAppForeground) {
-                    NotificationHelper.showStatusNotification(
+                    GagehNotificationEngine.notify(
                         context,
                         "Top Up Disetujui Admin!",
                         "Permintaan Top Up sebesar Rp ${formatRupiah(amount)} (TRX: $trxId) telah disetujui dan masuk ke saldo Anda.",
@@ -570,7 +570,7 @@ object BackgroundFirestorePoller {
             } else if (recentPendingTransition && status == "rejected") {
                 val key = "topup-rej-$trxId"
                 if (SessionPrefs.markEventSeen(context, key) && !SessionPrefs.isAppForeground) {
-                    NotificationHelper.showStatusNotification(
+                    GagehNotificationEngine.notify(
                         context,
                         "Top Up Ditolak",
                         "Permintaan Top Up sebesar Rp ${formatRupiah(amount)} (TRX: $trxId) ditolak oleh Admin Kontrol.",
@@ -598,7 +598,7 @@ object BackgroundFirestorePoller {
                 } else if (st == "cancelled") {
                     val eventKey = "drv-cancel-$currentActiveId"
                     if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
-                        NotificationHelper.showStatusNotification(
+                        GagehNotificationEngine.notify(
                             context,
                             "Orderan Dibatalkan",
                             "Pesanan aktif Anda telah dibatalkan.",
@@ -633,7 +633,7 @@ object BackgroundFirestorePoller {
                             if (cancelledAt > 0L && cancelledAt >= fgExitMs - 10_000L) {
                                 val eventKey = "drv-cancel-$trxId"
                                 if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
-                                    NotificationHelper.showStatusNotification(
+                                    GagehNotificationEngine.notify(
                                         context,
                                         "Orderan Dibatalkan",
                                         "Pesanan aktif Anda ($trxId) telah dibatalkan.",
@@ -670,7 +670,7 @@ object BackgroundFirestorePoller {
 
                 if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
                     val orderPayload = buildOrderJson(fields, trxId)
-                    NotificationHelper.showStatusNotification(
+                    GagehNotificationEngine.notify(
                         context,
                         "Orderan Baru $serviceType • Rp ${formatRupiah(fare)}",
                         "Jemput: $pickup -> Tujuan: $destination. Ketuk untuk lihat & terima order!",
@@ -747,7 +747,7 @@ object BackgroundFirestorePoller {
                         SessionPrefs.updateTrackedOrder(context, "", "")
                         val key = "pax-nodrv-$trxId"
                         if (SessionPrefs.markEventSeen(context, key) && !SessionPrefs.isAppForeground) {
-                            NotificationHelper.showStatusNotification(
+                            GagehNotificationEngine.notify(
                                 context,
                                 "Belum Ada Driver",
                                 "Semua driver terdekat sedang sibuk. Silakan coba pesan ulang.",
@@ -781,7 +781,7 @@ object BackgroundFirestorePoller {
                     } else {
                         "Driver $driverName ($driverPlat) sudah tiba di titik penjemputan!"
                     }
-                    NotificationHelper.showStatusNotification(context, title, msg, key, true, orderPayload)
+                    GagehNotificationEngine.notify(context, title, msg, key, true, orderPayload)
                 }
             }
             "cancelled" -> {
@@ -793,14 +793,14 @@ object BackgroundFirestorePoller {
                     } else {
                         "Driver membatalkan pesanan ini. Silakan lakukan pemesanan ulang."
                     }
-                    NotificationHelper.showStatusNotification(context, "Orderan Dibatalkan", msg, key, true, orderPayload)
+                    GagehNotificationEngine.notify(context, "Orderan Dibatalkan", msg, key, true, orderPayload)
                 }
             }
             "no_driver" -> {
                 SessionPrefs.updateTrackedOrder(context, "", "")
                 val key = "pax-nodrv-$trxId"
                 if (SessionPrefs.markEventSeen(context, key) && !SessionPrefs.isAppForeground) {
-                    NotificationHelper.showStatusNotification(
+                    GagehNotificationEngine.notify(
                         context,
                         "Belum Ada Driver",
                         "Semua driver terdekat sedang sibuk. Silakan coba pesan ulang.",
@@ -814,7 +814,7 @@ object BackgroundFirestorePoller {
                 SessionPrefs.updateTrackedOrder(context, "", "")
                 val key = "pax-done-$trxId"
                 if (SessionPrefs.markEventSeen(context, key) && !SessionPrefs.isAppForeground) {
-                    NotificationHelper.showStatusNotification(
+                    GagehNotificationEngine.notify(
                         context,
                         "Perjalanan Selesai",
                         "Terima kasih telah menggunakan Gageh Surian! Total ongkos: Rp ${formatRupiah(fare)}.",
@@ -832,8 +832,8 @@ object BackgroundFirestorePoller {
         val fields = doc?.optJSONObject("fields")
         if (fields == null) {
             if (activeRingingCallTrxId == trxId && activeRingingCallTag.isNotBlank()) {
-                NotificationSoundPlayer.stopRinging(context)
-                NotificationHelper.cancelNotificationByTag(context, activeRingingCallTag)
+                GagehNotificationEngine.stopRinging(context)
+                GagehNotificationEngine.cancel(context, activeRingingCallTag)
                 activeRingingCallTag = ""
                 activeRingingCallTrxId = ""
             }
@@ -857,7 +857,7 @@ object BackgroundFirestorePoller {
                     put("status", status)
                     put("createdAt", createdAt)
                 }.toString()
-                NotificationHelper.showStatusNotification(
+                GagehNotificationEngine.notify(
                     context,
                     "Panggilan Suara Masuk",
                     "$callerName menelepon Anda. Ketuk untuk mengangkat panggilan.",
@@ -867,9 +867,9 @@ object BackgroundFirestorePoller {
                 )
             }
         } else if (activeRingingCallTrxId == trxId && (status == "ended" || status == "connected")) {
-            NotificationSoundPlayer.stopRinging(context)
+            GagehNotificationEngine.stopRinging(context)
             if (activeRingingCallTag.isNotBlank()) {
-                NotificationHelper.cancelNotificationByTag(context, activeRingingCallTag)
+                GagehNotificationEngine.cancel(context, activeRingingCallTag)
             }
             activeRingingCallTag = ""
             activeRingingCallTrxId = ""
@@ -910,7 +910,7 @@ object BackgroundFirestorePoller {
                     put("senderId", senderId)
                     put("senderName", senderName)
                 }.toString()
-                NotificationHelper.showStatusNotification(
+                GagehNotificationEngine.notify(
                     context,
                     "Pesan dari $senderName",
                     body,

@@ -26,17 +26,17 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `notification helper creates custom channels and posts status bar notification when granted`() {
+    fun `notification engine creates custom channels and posts status bar notification when granted`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
-        NotificationHelper.ensureChannels(app)
+        GagehNotificationEngine.ensureChannels(app)
         val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        assertNotNull(manager.getNotificationChannel(NotificationHelper.CHANNEL_CALL))
-        assertNotNull(manager.getNotificationChannel(NotificationHelper.CHANNEL_ORDER))
-        assertNotNull(manager.getNotificationChannel(NotificationHelper.CHANNEL_CHAT))
+        assertNotNull(manager.getNotificationChannel(GagehNotificationEngine.CHANNEL_CALL))
+        assertNotNull(manager.getNotificationChannel(GagehNotificationEngine.CHANNEL_ORDER))
+        assertNotNull(manager.getNotificationChannel(GagehNotificationEngine.CHANNEL_CHAT))
 
-        val posted = NotificationHelper.showStatusNotification(
+        val posted = GagehNotificationEngine.notify(
             context = app,
             title = "Order Baru BIKE",
             body = "Penjemputan di Pantai Cermin",

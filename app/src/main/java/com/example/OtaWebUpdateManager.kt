@@ -379,13 +379,14 @@ object OtaWebUpdateManager {
                     put("title", title)
                     put("message", body)
                 }.toString()
-                NotificationHelper.showStatusNotification(
+                GagehNotificationEngine.notify(
                     context = appCtx,
                     title = title,
                     body = body,
                     tag = notifTag,
                     urgent = true,
-                    payloadJson = payload
+                    payloadJson = payload,
+                    type = "ota"
                 )
             }
 

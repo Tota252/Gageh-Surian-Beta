@@ -48,6 +48,9 @@ object OtaWebUpdateManager {
     private val fileSwapLock = Any()
 
     @Volatile
+    private var baselineVerifiedThisProcess = false
+
+    @Volatile
     private var onUpdateInstalledListener: ((String, String) -> Unit)? = null
 
     private val httpClient: OkHttpClient by lazy {
@@ -208,6 +211,11 @@ object OtaWebUpdateManager {
             val companionAssets = linkedMapOf<String, String>()
 
             val manifestJson = fetchOptionalManifest(manifestUrl)
+            val hasExplicitRemoteConfig = p.getString(KEY_REMOTE_CONFIG_VERSION, "").orEmpty().isNotBlank() ||
+                p.getLong(KEY_REMOTE_CONFIG_UPDATED_AT, 0L) > 0L
+            if (manifestJson == null && !hasExplicitRemoteConfig) {
+                return@withLock false
+            }
             if (manifestJson != null) {
                 val minNativeCode = manifestJson.optInt("minNativeVersionCode", 0)
                 if (minNativeCode > BuildConfig.VERSION_CODE) {
@@ -403,14 +411,27 @@ object OtaWebUpdateManager {
         val savedTime = p.getLong(KEY_BASE_UPDATE_TIME, -1L)
         val savedBundledSha = p.getString(KEY_BUNDLED_SHA, "").orEmpty()
 
-        if (savedCode != BuildConfig.VERSION_CODE ||
-            (pkgUpdateTime > 0L && savedTime != pkgUpdateTime) ||
-            savedBundledSha.isBlank()
-        ) {
+        val needsProcessShaVerify = !baselineVerifiedThisProcess
+        var precomputedBundledSha = ""
+        if (needsProcessShaVerify) {
+            baselineVerifiedThisProcess = true
             val bundledBytes = runCatching {
                 appCtx.assets.open("www/index.html").use { it.readBytes() }
             }.getOrNull()
-            val newBundledSha = if (bundledBytes != null) sha256Hex(bundledBytes) else ""
+            precomputedBundledSha = if (bundledBytes != null) sha256Hex(bundledBytes) else ""
+        }
+
+        if (savedCode != BuildConfig.VERSION_CODE ||
+            (pkgUpdateTime > 0L && savedTime != pkgUpdateTime) ||
+            savedBundledSha.isBlank() ||
+            (precomputedBundledSha.isNotBlank() && precomputedBundledSha != savedBundledSha)
+        ) {
+            val newBundledSha = precomputedBundledSha.ifBlank {
+                val bundledBytes = runCatching {
+                    appCtx.assets.open("www/index.html").use { it.readBytes() }
+                }.getOrNull()
+                if (bundledBytes != null) sha256Hex(bundledBytes) else ""
+            }
 
             synchronized(fileSwapLock) {
                 runCatching { liveDir(appCtx).deleteRecursively() }
@@ -483,7 +504,9 @@ object OtaWebUpdateManager {
         return lowerHead.contains("<!doctype html") &&
             lowerTail.contains("</html>") &&
             text.contains("Gageh Surian") &&
-            text.contains("appState")
+            text.contains("appState") &&
+            text.contains("sendNativeFcmPush") &&
+            text.contains("getNativeFcmToken")
     }
 
     private fun sha256Hex(bytes: ByteArray): String {

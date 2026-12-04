@@ -1698,7 +1698,26 @@
                     'gageh-surian-test-' + Date.now(),
                     true
                 );
+                let selfPushQueued = false;
+                if (typeof window.AndroidBridge.sendSelfTestFcmPush === 'function') {
+                    selfPushQueued = !!window.AndroidBridge.sendSelfTestFcmPush();
+                }
                 if (sent) {
+                    if (selfPushQueued && typeof window.AndroidBridge.getFcmDiagnosticsJson === 'function') {
+                        await new Promise(r => setTimeout(r, 2200));
+                        try {
+                            const diag = JSON.parse(window.AndroidBridge.getFcmDiagnosticsJson() || '{}');
+                            const tokenOk = diag.hasToken ? `Ada (${diag.tokenPreview || ''})` : `Kosong (${diag.lastTokenError || 'belum siap'})`;
+                            const secretOk = diag.secretConfigured ? 'Terpasang' : 'BELUM DIISI di Secrets AI Studio';
+                            const workerStatus = diag.lastWorkerDetail || 'Menunggu';
+                            const fcmRecv = diag.lastFcmReceivedAtMs > 0 ? 'MASUK (Diterima HP!)' : 'Belum masuk';
+                            showDialog(
+                                'Hasil Tes Notifikasi & FCM',
+                                `1. Notifikasi Lokal: Aktif\n2. Token FCM HP: ${tokenOk}\n3. Secret APK: ${secretOk}\n4. Sinkron Firestore: ${diag.lastTokenSyncStatus || '-'}\n5. Cloudflare Worker: ${workerStatus}\n6. Sinyal Push FCM: ${fcmRecv}`
+                            );
+                            return;
+                        } catch (_) {}
+                    }
                     showDialog('Notifikasi Terkirim', 'Periksa bilah status atas Android Anda. Notifikasi sistem Gageh Surian sudah aktif.');
                 } else {
                     showDialog(
@@ -1811,6 +1830,16 @@
                 if (token) order.driverFcmToken = token;
                 return token;
             } catch (_) { return ''; }
+        }
+
+        function schedulePostStartFcmSync() {
+            refreshNativeFcmToken();
+            setTimeout(() => {
+                const t = getNativeFcmToken();
+                if (t && appState.userData && appState.userData.id && appState.userData.fcmToken !== t) {
+                    syncAccountTelemetryToAdmin(true);
+                }
+            }, 2500);
         }
 
         async function sendAndroidSystemNotification(title, body, tag = 'gageh-surian-alert', urgent = false, payloadObj = null) {
@@ -4001,7 +4030,14 @@
             };
             try {
                 await ensureFirebaseAuth();
-                const accountUpdate = { lat: telemetryPayload.lat, lng: telemetryPayload.lng, kecamatan: locLabel, currentLocation: locLabel, server: serverCode, lastSeen: nowMs };
+                const nativeFcmToken = getNativeFcmToken();
+                if (nativeFcmToken && appState.userData) {
+                    appState.userData.fcmToken = nativeFcmToken;
+                }
+                const accountUpdate = {
+                    lat: telemetryPayload.lat, lng: telemetryPayload.lng, kecamatan: locLabel, currentLocation: locLabel, server: serverCode, lastSeen: nowMs,
+                    ...(nativeFcmToken ? { fcmToken: nativeFcmToken } : {})
+                };
                 if (appState.role === 'driver') {
                     await getPublicDoc('drivers', appState.userData.id).set(accountUpdate, { merge: true });
                 } else if (appState.role === 'passenger') {
@@ -4404,6 +4440,7 @@
                 clearAccountSuspendedLock(false);
             }
             evaluateAdminUpdateState();
+            schedulePostStartFcmSync();
             const recentlySaved = fromCacheRestore && appState.lastSavedAt && (Date.now() - appState.lastSavedAt) < 90000;
             if (!recentlySaved) syncAccountTelemetryToAdmin(true);
             if (appState.activeOrderId && appState.activeOrderData) {
@@ -4878,6 +4915,7 @@
                 clearAccountSuspendedLock(false);
             }
             evaluateAdminUpdateState();
+            schedulePostStartFcmSync();
             const recentlySaved = fromCacheRestore && appState.lastSavedAt && (Date.now() - appState.lastSavedAt) < 90000;
             if (!recentlySaved) syncAccountTelemetryToAdmin(true);
             if (appState.userData?.id && getPersistentDriverBalance(appState.userData.id, null) === null) {

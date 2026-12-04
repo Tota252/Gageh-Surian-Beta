@@ -90,11 +90,20 @@ object BackgroundFirestorePoller {
         collection: String,
         userId: String,
         fcmToken: String
-    ): Boolean {
+    ): Boolean = patchUserFcmTokenWithResult(context, collection, userId, fcmToken).first
+
+    fun patchUserFcmTokenWithResult(
+        context: Context,
+        collection: String,
+        userId: String,
+        fcmToken: String
+    ): Pair<Boolean, String> {
         val cleanCol = collection.trim()
         val cleanId = userId.trim()
         val cleanToken = fcmToken.trim()
-        if (cleanCol.isBlank() || cleanId.isBlank() || cleanToken.isBlank()) return false
+        if (cleanCol.isBlank() || cleanId.isBlank() || cleanToken.isBlank()) {
+            return false to "empty_params"
+        }
 
         val appCtx = context.applicationContext
         val authToken = getOrFetchAnonymousToken(appCtx)
@@ -106,7 +115,29 @@ object BackgroundFirestorePoller {
                 put("fcmTokenUpdatedAt", JSONObject().put("integerValue", System.currentTimeMillis().toString()))
             })
         }.toString()
-        return executePatch(appCtx, url, body, authToken) != null
+        var currentToken = authToken
+        for (attempt in 0..1) {
+            val reqBuilder = Request.Builder().url(url).patch(body.toRequestBody(JSON_MEDIA))
+            if (!currentToken.isNullOrBlank()) reqBuilder.header("Authorization", "Bearer $currentToken")
+            val outcome = try {
+                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (resp.code == 401 && attempt == 0) {
+                        cachedIdToken = null
+                        SessionPrefs.clearCachedAuthToken(appCtx)
+                        currentToken = getOrFetchAnonymousToken(appCtx, forceRefresh = true)
+                        null
+                    } else if (resp.isSuccessful) {
+                        true to "HTTP ${resp.code} OK"
+                    } else {
+                        false to "HTTP ${resp.code}"
+                    }
+                }
+            } catch (e: Exception) {
+                false to "Network error: ${e.message ?: "unknown"}"
+            }
+            if (outcome != null) return outcome
+        }
+        return false to "auth_retry_failed"
     }
 
     suspend fun pollOnce(context: Context) {

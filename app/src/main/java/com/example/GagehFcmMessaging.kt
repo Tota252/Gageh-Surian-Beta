@@ -17,6 +17,33 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+object FcmDiagnostics {
+    @Volatile var lastTokenError: String = ""
+    @Volatile var lastTokenSyncStatus: String = "Belum disinkronkan"
+    @Volatile var lastWorkerHttpCode: Int = 0
+    @Volatile var lastWorkerDetail: String = "Belum ada request"
+    @Volatile var lastFcmReceivedAtMs: Long = 0L
+    @Volatile var lastFcmReceivedType: String = ""
+
+    fun toJson(context: Context): String {
+        val token = FcmTokenManager.getCachedToken(context)
+        val session = SessionPrefs.getSession(context)
+        return JSONObject().apply {
+            put("hasToken", token.isNotBlank())
+            put("tokenPreview", if (token.length > 16) "${token.take(12)}...${token.takeLast(6)}" else token)
+            put("secretConfigured", FcmWorkerClient.isSecretConfigured())
+            put("lastTokenError", lastTokenError)
+            put("lastTokenSyncStatus", lastTokenSyncStatus)
+            put("lastWorkerHttpCode", lastWorkerHttpCode)
+            put("lastWorkerDetail", lastWorkerDetail)
+            put("lastFcmReceivedAtMs", lastFcmReceivedAtMs)
+            put("lastFcmReceivedType", lastFcmReceivedType)
+            put("loggedInRole", session.role)
+            put("loggedInUserId", session.userId)
+        }.toString()
+    }
+}
+
 /**
  * Klien HTTP ringan untuk memicu pengiriman Firebase Cloud Messaging (FCM)
  * melalui Cloudflare Worker gratis (Free Tier) tanpa Cloud Functions/Blaze.
@@ -51,7 +78,14 @@ object FcmWorkerClient {
         tag: String = ""
     ) {
         val cleanToken = targetToken.trim()
-        if (cleanToken.isBlank() || !isSecretConfigured()) return
+        if (cleanToken.isBlank()) {
+            FcmDiagnostics.lastWorkerDetail = "Token tujuan kosong"
+            return
+        }
+        if (!isSecretConfigured()) {
+            FcmDiagnostics.lastWorkerDetail = "FCM_WORKER_SECRET belum diisi di Secrets AI Studio"
+            return
+        }
 
         workerScope.launch {
             runCatching {
@@ -72,11 +106,20 @@ object FcmWorkerClient {
                     .build()
 
                 httpClient.newCall(req).execute().use { resp ->
+                    val respText = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
+                    FcmDiagnostics.lastWorkerHttpCode = resp.code
+                    FcmDiagnostics.lastWorkerDetail = if (resp.isSuccessful) {
+                        "HTTP ${resp.code} OK"
+                    } else {
+                        "HTTP ${resp.code}: ${respText.take(180)}"
+                    }
                     if (!resp.isSuccessful) {
-                        Log.w(TAG, "Worker push HTTP ${resp.code}")
+                        Log.w(TAG, "Worker push HTTP ${resp.code}: $respText")
                     }
                 }
             }.onFailure { err ->
+                FcmDiagnostics.lastWorkerHttpCode = -1
+                FcmDiagnostics.lastWorkerDetail = "Gagal koneksi Worker: ${err.message ?: "unknown"}"
                 Log.w(TAG, "Worker push failed: ${err.message}")
             }
         }
@@ -107,7 +150,18 @@ object FcmWorkerClient {
                     .post(payload.toRequestBody(JSON_MEDIA))
                     .build()
 
-                httpClient.newCall(req).execute().close()
+                httpClient.newCall(req).execute().use { resp ->
+                    val respText = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
+                    FcmDiagnostics.lastWorkerHttpCode = resp.code
+                    FcmDiagnostics.lastWorkerDetail = if (resp.isSuccessful) {
+                        "Topic HTTP ${resp.code} OK"
+                    } else {
+                        "Topic HTTP ${resp.code}: ${respText.take(180)}"
+                    }
+                }
+            }.onFailure { err ->
+                FcmDiagnostics.lastWorkerHttpCode = -1
+                FcmDiagnostics.lastWorkerDetail = "Gagal koneksi Topic Worker: ${err.message ?: "unknown"}"
             }
         }
     }
@@ -155,6 +209,7 @@ object FcmTokenManager {
             .remove(KEY_SYNCED_SIGNATURE)
             .remove(KEY_TOPIC_SIGNATURE)
             .apply()
+        FcmDiagnostics.lastTokenSyncStatus = "Sesi keluar"
         runCatching {
             val fm = FirebaseMessaging.getInstance()
             fm.unsubscribeFromTopic(TOPIC_DRIVERS)
@@ -171,12 +226,20 @@ object FcmTokenManager {
         runCatching {
             FirebaseMessaging.getInstance().token
                 .addOnSuccessListener { token ->
+                    FcmDiagnostics.lastTokenError = ""
                     val clean = token?.trim().orEmpty()
                     if (clean.isNotBlank()) {
                         cacheToken(appCtx, clean)
                         syncTokenToFirestoreIfNeeded(appCtx, forceSync = forceSync, knownToken = clean)
+                    } else {
+                        FcmDiagnostics.lastTokenError = "Token FCM kosong dari Google Play Services"
                     }
                 }
+                .addOnFailureListener { err ->
+                    FcmDiagnostics.lastTokenError = err.message ?: "Gagal mengambil token FCM"
+                }
+        }.onFailure { err ->
+            FcmDiagnostics.lastTokenError = err.message ?: "FirebaseMessaging belum siap"
         }
         syncTopicSubscriptions(appCtx)
     }
@@ -195,26 +258,33 @@ object FcmTokenManager {
         syncTopicSubscriptions(appCtx)
 
         val session = SessionPrefs.getSession(appCtx)
-        if (!session.isLoggedIn) return
+        if (!session.isLoggedIn) {
+            FcmDiagnostics.lastTokenSyncStatus = "Menunggu login"
+            return
+        }
 
         val col = if (session.role == "driver") "drivers" else "passengers"
         val signature = "${session.role}|${session.userId}|$token"
         val alreadySynced = prefs(appCtx).getString(KEY_SYNCED_SIGNATURE, "").orEmpty() == signature
-        if (!forceSync && alreadySynced) return
+        if (!forceSync && alreadySynced) {
+            FcmDiagnostics.lastTokenSyncStatus = "Tersinkron (cache)"
+            return
+        }
 
         val now = System.currentTimeMillis()
         if (!forceSync && (now - lastSyncAttemptMs) < 15_000L) return
         lastSyncAttemptMs = now
 
         syncScope.launch {
-            val ok = runCatching {
-                BackgroundFirestorePoller.patchUserFcmToken(
+            val (ok, detail) = runCatching {
+                BackgroundFirestorePoller.patchUserFcmTokenWithResult(
                     context = appCtx,
                     collection = col,
                     userId = session.userId,
                     fcmToken = token
                 )
-            }.getOrDefault(false)
+            }.getOrElse { false to (it.message ?: "error") }
+            FcmDiagnostics.lastTokenSyncStatus = if (ok) "Tersinkron ($detail)" else "Gagal ($detail)"
             if (ok) {
                 prefs(appCtx).edit().putString(KEY_SYNCED_SIGNATURE, signature).apply()
             }
@@ -272,6 +342,9 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
 
         val type = data["type"].orEmpty().trim()
         val trxId = data["trxId"].orEmpty().trim()
+        FcmDiagnostics.lastFcmReceivedAtMs = System.currentTimeMillis()
+        FcmDiagnostics.lastFcmReceivedType = type.ifBlank { "info" }
+
         val title = data["title"]?.takeIf { it.isNotBlank() }
             ?: remoteMessage.notification?.title?.takeIf { it.isNotBlank() }
             ?: getString(R.string.app_name)
@@ -280,7 +353,11 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
             ?: remoteMessage.notification?.body?.takeIf { it.isNotBlank() }
             ?: "Ada pembaruan baru di Gageh Surian."
 
-        if (SessionPrefs.isAppForeground && !type.equals("admin", true) && !type.equals("broadcast", true)) {
+        if (SessionPrefs.isAppForeground &&
+            !type.equals("admin", true) &&
+            !type.equals("broadcast", true) &&
+            !type.equals("test_fcm", true)
+        ) {
             return
         }
 

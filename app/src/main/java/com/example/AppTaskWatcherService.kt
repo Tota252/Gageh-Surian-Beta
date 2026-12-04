@@ -6,9 +6,8 @@ import android.os.Binder
 import android.os.IBinder
 
 /**
- * Bound-only service used exclusively to detect when the user swipes the task
- * away from Recents so background alarms and jobs can be armed immediately
- * without posting any foreground/permanent notification.
+ * Bound-only service used to persist foreground state transitions cleanly
+ * when the user swipes the task away from Recents.
  */
 class AppTaskWatcherService : Service() {
     private val binder = LocalBinder()
@@ -24,16 +23,9 @@ class AppTaskWatcherService : Service() {
         val appCtx = applicationContext
         if (SessionPrefs.isAppForeground) {
             SessionPrefs.isAppForeground = false
-            BackgroundFirestorePoller.resetBaselineNow(appCtx)
+            SessionPrefs.markForegroundExit(appCtx)
         }
-        val session = SessionPrefs.getSession(appCtx)
-        if (!session.isLoggedIn) {
-            BackgroundPollScheduler.cancelAll(appCtx)
-            stopSelf()
-            return
-        }
-        runCatching {
-            BackgroundPollScheduler.onAppSwipedFromRecents(appCtx)
-        }
+        BackgroundPollScheduler.cancelAll(appCtx)
+        stopSelf()
     }
 }

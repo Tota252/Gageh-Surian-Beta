@@ -35,6 +35,7 @@
     </queries>
 
     <application
+        android:name=".GagehSurianApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -102,6 +103,16 @@
             android:name=".StopRingingReceiver"
             android:enabled="true"
             android:exported="false" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="gageh_order_v3" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notif_gageh" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/gageh_emerald" />
 
         <service
             android:name=".GagehFirebaseMessagingService"

@@ -256,13 +256,14 @@ object NotificationHelper {
         body: String,
         tag: String,
         urgent: Boolean,
-        payloadJson: String = ""
+        payloadJson: String = "",
+        notifType: String = ""
     ): Boolean {
         ensureChannels(context)
         if (!hasNotificationPermission(context)) return false
 
         val notifId = resolveNotificationId(tag)
-        val trxId = extractTrxIdFromTag(tag)
+        val trxId = extractTrxIdFromTag(tag, payloadJson)
         val pendingIntent = createLaunchPendingIntent(
             context = context,
             requestCode = notifId,
@@ -273,8 +274,8 @@ object NotificationHelper {
             payloadJson = payloadJson
         )
 
-        val longRing = isLongRingNotification(tag)
-        val channelId = resolveChannelId(tag, urgent)
+        val longRing = isLongRingNotification(tag, notifType)
+        val channelId = resolveChannelId(tag, urgent, notifType)
         val category = when (channelId) {
             CHANNEL_CALL -> NotificationCompat.CATEGORY_CALL
             CHANNEL_CHAT -> NotificationCompat.CATEGORY_MESSAGE
@@ -334,28 +335,36 @@ object NotificationHelper {
         }
     }
 
-    private fun isLongRingNotification(tag: String): Boolean {
+    private fun isLongRingNotification(tag: String, notifType: String = ""): Boolean {
         val lower = tag.lowercase()
+        val typeLower = notifType.lowercase()
         return lower.startsWith("call-") ||
             lower.contains("incoming-call") ||
+            typeLower.contains("call") ||
             lower.startsWith("inc-") ||
+            typeLower == "order_new" ||
+            typeLower == "order_incoming" ||
+            typeLower == "incoming_order" ||
+            typeLower == "order_arrived" ||
             (lower.startsWith("pax-status-") && lower.endsWith("-arrived"))
     }
 
-    private fun resolveChannelId(tag: String, urgent: Boolean): String {
+    private fun resolveChannelId(tag: String, urgent: Boolean, notifType: String = ""): String {
         val lower = tag.lowercase()
+        val typeLower = notifType.lowercase()
         return when {
-            isLongRingNotification(tag) -> CHANNEL_CALL
-            lower.startsWith("chat-") -> CHANNEL_CHAT
-            urgent || lower.startsWith("inc-") || lower.startsWith("pax-") ||
-                lower.startsWith("drv-") || lower.startsWith("topup-") ||
+            lower.startsWith("call-") || lower.contains("incoming-call") || typeLower.contains("call") -> CHANNEL_CALL
+            lower.startsWith("chat-") || typeLower == "chat" -> CHANNEL_CHAT
+            urgent || typeLower.contains("order") || typeLower == "broadcast" || typeLower == "admin" ||
+                lower.startsWith("inc-") || lower.startsWith("pax-") || lower.startsWith("fcm-order") ||
+                lower.startsWith("drv-") || lower.startsWith("topup-") || lower.startsWith("admin-") ||
                 lower.startsWith("acct-") || lower.startsWith("gageh-surian-test") -> CHANNEL_ORDER
             else -> CHANNEL_CHAT
         }
     }
 
-    private fun extractTrxIdFromTag(tag: String): String {
-        return when {
+    private fun extractTrxIdFromTag(tag: String, payloadJson: String = ""): String {
+        val fromTag = when {
             tag.startsWith("inc-") -> tag.removePrefix("inc-").substringBeforeLast('-', "")
             tag.startsWith("call-") -> tag.removePrefix("call-").substringBefore('_', "")
             tag.startsWith("chat-") -> tag.removePrefix("chat-").substringBefore('-', "")
@@ -368,6 +377,13 @@ object NotificationHelper {
             tag.startsWith("topup-rej-") -> tag.removePrefix("topup-rej-")
             else -> ""
         }
+        if (fromTag.isNotBlank()) return fromTag
+        if (payloadJson.isNotBlank()) {
+            return runCatching {
+                org.json.JSONObject(payloadJson).optString("trxId").trim()
+            }.getOrDefault("")
+        }
+        return ""
     }
 
     private fun createLaunchPendingIntent(

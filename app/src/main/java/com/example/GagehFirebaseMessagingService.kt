@@ -1,120 +1,143 @@
 package com.example
 
 import android.content.Context
+import android.os.PowerManager
 import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 class GagehFirebaseMessagingService : FirebaseMessagingService() {
 
     companion object {
         private const val TAG = "GagehFCM"
-        private const val PROJECT_ID = "gageh-surian"
-        private const val FIRESTORE_BASE = "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents"
-        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
-
-        private val httpClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(10, TimeUnit.SECONDS)
-                .build()
-        }
 
         fun updateTokenOnServer(context: Context, token: String) {
-            if (token.isBlank()) return
-            val appCtx = context.applicationContext
-            val session = SessionPrefs.getSession(appCtx)
-            if (!session.isLoggedIn) return
-
-            val userId = session.userId
-            if (userId.isBlank()) return
-
-            val collection = if (session.role == "driver") "drivers" else "passengers"
-            val url = "$FIRESTORE_BASE/$collection/$userId?updateMask.fieldPaths=fcmToken&updateMask.fieldPaths=lastFcmUpdate"
-
-            val authToken = SessionPrefs.getCachedAuthToken(appCtx)?.first
-
-            val nowMs = System.currentTimeMillis()
-            val jsonBody = JSONObject().apply {
-                put("fields", JSONObject().apply {
-                    put("fcmToken", JSONObject().put("stringValue", token))
-                    put("lastFcmUpdate", JSONObject().put("integerValue", nowMs.toString()))
-                })
-            }.toString()
-
-            Thread {
-                runCatching {
-                    val reqBuilder = Request.Builder()
-                        .url(url)
-                        .patch(jsonBody.toRequestBody(JSON_MEDIA))
-                    if (!authToken.isNullOrBlank()) {
-                        reqBuilder.header("Authorization", "Bearer $authToken")
-                    }
-                    httpClient.newCall(reqBuilder.build()).execute().close()
-                }
-            }.start()
+            FcmTokenManager.syncTokenToFirestoreIfNeeded(context.applicationContext, token)
         }
     }
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        Log.d(TAG, "Refreshed FCM token: $token")
-        updateTokenOnServer(applicationContext, token)
+        Log.d(TAG, "FCM onNewToken received")
+        FcmTokenManager.saveLocalToken(applicationContext, token)
+        FcmTokenManager.syncTokenToFirestoreIfNeeded(applicationContext, token, force = true)
     }
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)
         val appCtx = applicationContext
+        val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wakeLock = runCatching {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gageh:fcm_receive_wake")?.apply {
+                setReferenceCounted(false)
+                acquire(5_000L)
+            }
+        }.getOrNull()
 
-        val data = remoteMessage.data
-        val notification = remoteMessage.notification
+        try {
+            val data = remoteMessage.data
+            val notification = remoteMessage.notification
 
-        val title = data["title"]?.takeIf { it.isNotBlank() }
-            ?: notification?.title
-            ?: getString(R.string.app_name)
+            val title = data["title"]?.trim()?.takeIf { it.isNotBlank() }
+                ?: notification?.title?.trim()?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.app_name)
 
-        val body = data["body"]?.takeIf { it.isNotBlank() }
-            ?: notification?.body
-            ?: "Ada informasi atau orderan baru masuk."
+            val body = data["body"]?.trim()?.takeIf { it.isNotBlank() }
+                ?: notification?.body?.trim()?.takeIf { it.isNotBlank() }
+                ?: "Ada informasi atau orderan baru masuk."
 
-        val tag = data["tag"]?.takeIf { it.isNotBlank() }
-            ?: data["type"]?.let { "fcm-$it-${System.currentTimeMillis()}" }
-            ?: "fcm-msg-${System.currentTimeMillis()}"
+            val rawType = data["type"]?.trim()?.lowercase().orEmpty()
+            val explicitTag = data["tag"]?.trim().orEmpty()
+            val explicitEventKey = data["eventKey"]?.trim().orEmpty()
+            val trxId = data["trxId"]?.trim()
+                ?: data["orderId"]?.trim()
+                ?: ""
 
-        val trxId = data["trxId"]?.takeIf { it.isNotBlank() } ?: ""
-        val payloadJson = data["payloadJson"]?.takeIf { it.isNotBlank() } ?: ""
-        val type = data["type"]?.lowercase() ?: ""
+            val resolvedPayloadJson = data["payloadJson"]?.trim()?.takeIf { it.isNotBlank() }
+                ?: JSONObject().apply {
+                    put("title", title)
+                    put("body", body)
+                    put("type", rawType.ifBlank { "info" })
+                    if (trxId.isNotBlank()) put("trxId", trxId)
+                    for ((k, v) in data) {
+                        if (k !in setOf("title", "body", "type", "trxId", "payloadJson")) {
+                            put(k, v)
+                        }
+                    }
+                }.toString()
 
-        val isCall = type.contains("call") || tag.startsWith("call-")
-        val isOrder = type.contains("order") || tag.startsWith("inc-") || tag.startsWith("pax-")
-        val urgent = isCall || isOrder || type.contains("urgent") || type.contains("alert")
+            val uniqueSuffix = remoteMessage.messageId?.takeIf { it.isNotBlank() }
+                ?: System.currentTimeMillis().toString()
 
-        // Ensure notification channels exist with IMPORTANCE_HIGH
-        NotificationHelper.ensureChannels(appCtx)
+            val tag = explicitTag.ifBlank {
+                when {
+                    rawType.contains("call") -> {
+                        if (trxId.isNotBlank()) "call-${trxId}_$uniqueSuffix" else "fcm-call-$uniqueSuffix"
+                    }
+                    rawType == "order_new" || rawType == "order_incoming" || rawType == "incoming_order" -> {
+                        if (trxId.isNotBlank()) "inc-$trxId-$uniqueSuffix" else "fcm-order-$uniqueSuffix"
+                    }
+                    rawType.contains("order") -> "fcm-order-$uniqueSuffix"
+                    rawType == "chat" || rawType.contains("chat") -> {
+                        if (trxId.isNotBlank()) "chat-$trxId-$uniqueSuffix" else "fcm-chat-$uniqueSuffix"
+                    }
+                    rawType.isNotBlank() -> "fcm-$rawType-$uniqueSuffix"
+                    else -> "fcm-info-$uniqueSuffix"
+                }
+            }
 
-        // Show status notification with high priority
-        NotificationHelper.showStatusNotification(
-            context = appCtx,
-            title = title,
-            body = body,
-            tag = tag,
-            urgent = urgent,
-            payloadJson = payloadJson
-        )
+            val dedupKey = explicitEventKey.ifBlank { explicitTag }
+            if (dedupKey.isNotBlank() && !SessionPrefs.markEventSeen(appCtx, dedupKey)) {
+                Log.d(TAG, "Duplicate explicit FCM event skipped: $dedupKey")
+                return
+            }
 
-        // Play appropriate sound or ringtone
-        if (isCall) {
-            NotificationSoundPlayer.startRinging(appCtx, "call", maxDurationMs = 35_000L)
-        } else if (isOrder) {
-            NotificationSoundPlayer.startRinging(appCtx, "order", maxDurationMs = 25_000L)
-        } else {
-            NotificationSoundPlayer.playOneShot(appCtx, "chat")
+            val isCall = rawType.contains("call") || tag.lowercase().startsWith("call-")
+            val isIncomingOrder = rawType == "order_new" ||
+                rawType == "order_incoming" ||
+                rawType == "incoming_order" ||
+                rawType == "order_arrived" ||
+                tag.lowercase().startsWith("inc-")
+            val isOrderOrBroadcast = rawType.contains("order") ||
+                rawType == "broadcast" ||
+                rawType == "admin" ||
+                rawType.contains("urgent") ||
+                rawType.contains("alert") ||
+                tag.lowercase().startsWith("pax-") ||
+                tag.lowercase().startsWith("drv-") ||
+                tag.lowercase().startsWith("admin-")
+            val urgent = isCall || isIncomingOrder || isOrderOrBroadcast
+
+            NotificationHelper.ensureChannels(appCtx)
+
+            val shown = NotificationHelper.showStatusNotification(
+                context = appCtx,
+                title = title,
+                body = body,
+                tag = tag,
+                urgent = urgent,
+                payloadJson = resolvedPayloadJson,
+                notifType = rawType
+            )
+
+            Log.d(TAG, "FCM received (type=$rawType, tag=$tag, shown=$shown)")
+
+            if (isCall) {
+                NotificationSoundPlayer.startRinging(appCtx, "call", maxDurationMs = 35_000L)
+            } else if (isIncomingOrder) {
+                NotificationSoundPlayer.startRinging(appCtx, "order", maxDurationMs = 25_000L)
+            } else if (isOrderOrBroadcast) {
+                NotificationSoundPlayer.playOneShot(appCtx, "order")
+            } else {
+                NotificationSoundPlayer.playOneShot(appCtx, "chat")
+            }
+        } catch (err: Exception) {
+            Log.e(TAG, "Error handling FCM message", err)
+        } finally {
+            runCatching {
+                if (wakeLock?.isHeld == true) wakeLock.release()
+            }
         }
     }
 }

@@ -1739,6 +1739,63 @@
             );
         };
 
+        function getNativeFcmToken() {
+            try {
+                if (hasNativeAndroidBridge() && typeof window.AndroidBridge.getFcmToken === 'function') {
+                    return String(window.AndroidBridge.getFcmToken() || '').trim();
+                }
+            } catch (_) {}
+            return '';
+        }
+
+        function refreshNativeFcmToken() {
+            try {
+                if (hasNativeAndroidBridge() && typeof window.AndroidBridge.refreshAndSyncFcmToken === 'function') {
+                    return String(window.AndroidBridge.refreshAndSyncFcmToken() || '').trim();
+                }
+            } catch (_) {}
+            return getNativeFcmToken();
+        }
+
+        function sendNativeFcmPush(targetToken, title, body, type = 'info') {
+            try {
+                const tok = String(targetToken || '').trim();
+                if (!tok) return false;
+                if (hasNativeAndroidBridge() && typeof window.AndroidBridge.sendFcmPushNotification === 'function') {
+                    return !!window.AndroidBridge.sendFcmPushNotification(
+                        tok,
+                        String(title || 'Gageh Surian'),
+                        String(body || ''),
+                        String(type || 'info')
+                    );
+                }
+            } catch (_) {}
+            return false;
+        }
+
+        async function resolvePartnerFcmToken(order, targetRole) {
+            if (!order) return '';
+            const cached = targetRole === 'driver'
+                ? String(order.driverFcmToken || '').trim()
+                : String(order.paxFcmToken || '').trim();
+            if (cached) return cached;
+            const targetId = targetRole === 'driver' ? order.driverId : order.paxId;
+            if (!targetId || !db) return '';
+            try {
+                await ensureFirebaseAuth();
+                const col = targetRole === 'driver' ? 'drivers' : 'passengers';
+                const snap = await getPublicDoc(col, targetId).get().catch(() => null);
+                const tok = snap && snap.exists ? String(snap.data()?.fcmToken || '').trim() : '';
+                if (tok) {
+                    if (targetRole === 'driver') order.driverFcmToken = tok;
+                    else order.paxFcmToken = tok;
+                }
+                return tok;
+            } catch (_) {
+                return '';
+            }
+        }
+
         async function sendAndroidSystemNotification(title, body, tag = 'gageh-surian-alert', urgent = false, payloadObj = null) {
             try {
                 if (hasNativeAndroidBridge()) {
@@ -3407,11 +3464,43 @@
                     return;
                 }
 
-                if (lower.startsWith('admin-push-')) {
+                if (lower.startsWith('admin-push-') || lower.startsWith('fcm-broadcast-') || lower.startsWith('fcm-admin-')) {
                     closeConflictingModalsForNotif();
                     const pushTitle = (payload && payload.title) || title || 'Pemberitahuan Admin';
-                    const pushBody = (payload && payload.message) || body || '';
+                    const pushBody = (payload && (payload.message || payload.body)) || body || '';
                     showDialog(pushTitle, pushBody, 'info');
+                    return;
+                }
+
+                if (lower.startsWith('fcm-call-')) {
+                    closeConflictingModalsForNotif(['modal-voice-call', 'modal-active-detail']);
+                    await fastSyncStateFromFirebase(true);
+                    if (appState.activeOrderData && ['accepted', 'arrived'].includes(appState.activeOrderData.status)) {
+                        openActiveOrderDetail();
+                    }
+                    return;
+                }
+
+                if (lower.startsWith('fcm-chat-')) {
+                    closeConflictingModalsForNotif(['modal-active-detail', 'modal-chat-drawer']);
+                    await fastSyncStateFromFirebase(true);
+                    if (appState.activeOrderData && ['accepted', 'arrived'].includes(appState.activeOrderData.status)) {
+                        openActiveOrderDetail();
+                        openChatDrawer();
+                    } else {
+                        showDialog(title || 'Pesan Masuk', body || 'Pesan baru masuk.', 'info');
+                    }
+                    return;
+                }
+
+                if (lower.startsWith('fcm-order')) {
+                    closeConflictingModalsForNotif();
+                    await fastSyncStateFromFirebase(true);
+                    if (!appState.incomingOrderData && (!appState.activeOrderData || !['accepted', 'arrived'].includes(appState.activeOrderData.status))) {
+                        showDialog(title || 'Update Orderan', body || 'Status orderan Anda diperbarui.', 'info');
+                    } else if (appState.activeOrderData && ['accepted', 'arrived'].includes(appState.activeOrderData.status)) {
+                        openActiveOrderDetail();
+                    }
                     return;
                 }
 
@@ -4255,12 +4344,15 @@
                 isLoggingOut = false;
                 const paxId = 'PAX-' + generateRandomCode(6);
                 const currentLoc = getCurrentLocationLabel();
+                const paxFcmToken = getNativeFcmToken();
                 const paxRecord = {
                     id: paxId, name: nameInput, server: DEFAULT_ACCOUNT_SERVER, kecamatan: currentLoc, currentLocation: currentLoc,
                     lat: appState.location.lat || -1.1167, lng: appState.location.lng || 100.7833, createdAt: Date.now(), lastSeen: Date.now()
                 };
+                if (paxFcmToken) paxRecord.fcmToken = paxFcmToken;
                 appState.role = 'passenger'; appState.userData = paxRecord; appState.location.server = DEFAULT_ACCOUNT_SERVER;
                 saveSessionState();
+                refreshNativeFcmToken();
                 if (db) {
                     await Promise.race([
                         ensureFirebaseAuth()
@@ -4455,16 +4547,32 @@
                     }
                     const trxId = generateRandomCode(16);
                     const candidateDriverIds = availableDrivers.map(d => d.id);
+                    const candidateDriverTokens = {};
+                    availableDrivers.forEach(d => {
+                        if (d && d.id && d.fcmToken) {
+                            candidateDriverTokens[d.id] = String(d.fcmToken).trim();
+                        }
+                    });
+                    const paxFcmToken = getNativeFcmToken();
                     const nowMs = Date.now();
                     const orderData = {
                         trxId, paxId: appState.userData.id, paxName: appState.userData.name, paxLat, paxLng,
+                        paxFcmToken: paxFcmToken || null,
                         server: paxServer, kecamatan: currentLocLabel, currentLocation: currentLocLabel,
                         serviceType: appState.selectedService, vehicleNeeded, pickup, destination, fare,
-                        status: 'searching', candidateDrivers: candidateDriverIds, currentDriverIndex: 0,
+                        status: 'searching', candidateDrivers: candidateDriverIds, candidateDriverTokens, currentDriverIndex: 0,
                         targetDriverId: candidateDriverIds[0], offerSentAt: nowMs,
                         driverId: null, driverName: null, driverPlat: null, createdAt: nowMs
                     };
                     await getPublicDoc('orders', trxId).set(orderData);
+                    if (availableDrivers[0] && availableDrivers[0].fcmToken) {
+                        sendNativeFcmPush(
+                            availableDrivers[0].fcmToken,
+                            `Order Baru ${appState.selectedService.toUpperCase()} • Rp ${formatRupiah(fare)}`,
+                            `Penumpang: ${appState.userData.name} • Jemput: ${pickup} → ${destination}`,
+                            'order_new'
+                        );
+                    }
                     appState.activeOrderId = trxId; appState.activeOrderData = orderData;
                     saveSessionState();
                     syncActiveTransactionLockUI();
@@ -4484,7 +4592,23 @@
             if (!order || order.status !== 'searching') return;
             const nextIdx = (order.currentDriverIndex || 0) + 1;
             if (order.candidateDrivers && nextIdx < order.candidateDrivers.length) {
-                await getPublicDoc('orders', order.trxId).update({ currentDriverIndex: nextIdx, targetDriverId: order.candidateDrivers[nextIdx], offerSentAt: Date.now() });
+                const nextDriverId = order.candidateDrivers[nextIdx];
+                await getPublicDoc('orders', order.trxId).update({ currentDriverIndex: nextIdx, targetDriverId: nextDriverId, offerSentAt: Date.now() });
+                let nextToken = order.candidateDriverTokens && order.candidateDriverTokens[nextDriverId]
+                    ? String(order.candidateDriverTokens[nextDriverId]).trim()
+                    : '';
+                if (!nextToken && db) {
+                    const drvSnap = await getPublicDoc('drivers', nextDriverId).get().catch(() => null);
+                    nextToken = drvSnap && drvSnap.exists ? String(drvSnap.data()?.fcmToken || '').trim() : '';
+                }
+                if (nextToken) {
+                    sendNativeFcmPush(
+                        nextToken,
+                        `Order Baru ${String(order.serviceType || 'RIDE').toUpperCase()} • Rp ${formatRupiah(order.fare || 0)}`,
+                        `Penumpang: ${order.paxName || 'Penumpang'} • Jemput: ${order.pickup || '-'} → ${order.destination || '-'}`,
+                        'order_new'
+                    );
+                }
             } else {
                 await getPublicDoc('orders', order.trxId).update({ status: 'no_driver', targetDriverId: null });
             }
@@ -4685,14 +4809,17 @@
                     isLoggingOut = false;
                     const driverId = generateRandomCode(6);
                     const currentLoc = getCurrentLocationLabel();
+                    const drvFcmToken = getNativeFcmToken();
                     const newDriver = {
                         id: driverId, name, wa, plat, vehicle, balance: 0, isOnline: false, server: DEFAULT_ACCOUNT_SERVER,
                         lat: appState.location.lat || -1.1167, lng: appState.location.lng || 100.7833, kecamatan: currentLoc, currentLocation: currentLoc, createdAt: Date.now(), lastSeen: Date.now()
                     };
+                    if (drvFcmToken) newDriver.fcmToken = drvFcmToken;
                     await getPublicDoc('drivers', driverId).set(newDriver);
                     setPersistentDriverBalance(driverId, 0);
                     appState.role = 'driver'; appState.userData = newDriver; appState.location.server = DEFAULT_ACCOUNT_SERVER;
                     saveSessionState();
+                    refreshNativeFcmToken();
                     syncAccountTelemetryToAdmin(true);
                     closeModal('modal-driver-auth');
                     enterDriverDashboard(false);
@@ -4735,6 +4862,7 @@
                     setPersistentDriverBalance(foundDriver.id, Number(foundDriver.balance) || 0);
                     appState.role = 'driver'; appState.userData = { ...foundDriver, server: drvServer }; appState.location.server = drvServer;
                     saveSessionState();
+                    refreshNativeFcmToken();
                     syncAccountTelemetryToAdmin(true);
                     closeModal('modal-driver-auth');
                     enterDriverDashboard(false);
@@ -4920,10 +5048,13 @@
                 saveSessionState();
                 updateDriverUI(appState.userData);
                 await ensureFirebaseAuth();
-                await getPublicDoc('drivers', appState.userData.id).update({
+                const driverUpdateFields = {
                     isOnline: wantOnline, lat: appState.location.lat, lng: appState.location.lng,
                     kecamatan: getCurrentLocationLabel(), currentLocation: getCurrentLocationLabel(), server: getActiveAccountServer(), lastSeen: Date.now()
-                });
+                };
+                const drvTok = getNativeFcmToken();
+                if (drvTok) driverUpdateFields.fcmToken = drvTok;
+                await getPublicDoc('drivers', appState.userData.id).update(driverUpdateFields);
                 await syncAccountTelemetryToAdmin(true);
                 if (wantOnline && !window.__exactAlarmPrompted && hasNativeAndroidBridge() &&
                     typeof window.AndroidBridge.canScheduleExactBackgroundAlarms === 'function' &&
@@ -5146,28 +5277,43 @@
                         closeModal('modal-incoming-order');
                         return showDialog('Orderan Tidak Tersedia', 'Orderan ini sudah diambil driver lain atau dibatalkan.', 'info');
                     }
+                    const drvFcmToken = getNativeFcmToken();
                     await getPublicDoc('orders', order.trxId).update({
                         status: 'accepted',
                         driverId: appState.userData.id,
                         driverName: appState.userData.name,
                         driverPlat: appState.userData.plat,
+                        driverFcmToken: drvFcmToken || null,
                         driverLat: drvLat,
                         driverLng: drvLng,
                         driverLocUpdatedAt: Date.now()
                     });
-                    appState.activeOrderId = order.trxId;
-                    appState.activeOrderData = {
+                    const acceptedOrderObj = {
                         ...order,
+                        ...liveOrder,
                         status: 'accepted',
                         driverId: appState.userData.id,
                         driverName: appState.userData.name,
                         driverPlat: appState.userData.plat,
+                        driverFcmToken: drvFcmToken || null,
                         driverLat: drvLat,
                         driverLng: drvLng
                     };
+                    appState.activeOrderId = order.trxId;
+                    appState.activeOrderData = acceptedOrderObj;
                     appState.incomingOrderData = null;
                     saveSessionState();
                     syncActiveTransactionLockUI();
+                    resolvePartnerFcmToken(acceptedOrderObj, 'passenger').then((paxTok) => {
+                        if (paxTok) {
+                            sendNativeFcmPush(
+                                paxTok,
+                                'Driver Ditemukan!',
+                                `Driver ${appState.userData.name} (${appState.userData.plat}) sedang menuju titik jemput Anda.`,
+                                'order_accepted'
+                            );
+                        }
+                    }).catch(() => {});
                     startGlobalActiveChatNotificationListener(order.trxId);
                     listenIncomingCalls(order.trxId);
                     closeModal('modal-incoming-order');
@@ -5756,7 +5902,19 @@
             const order = appState.activeOrderData;
             if (!order || order.status !== 'accepted') return;
             showDialog('Batalkan Orderan?', 'Apakah Anda yakin ingin membatalkan orderan ini? Pesanan akan dibatalkan dan ditutup.', 'confirm', async () => {
-                try { await getPublicDoc('orders', order.trxId).update({ status: 'cancelled', cancelledBy: 'driver', cancelledAt: Date.now() }); } catch (e) {}
+                try {
+                    await getPublicDoc('orders', order.trxId).update({ status: 'cancelled', cancelledBy: 'driver', cancelledAt: Date.now() });
+                    resolvePartnerFcmToken(order, 'passenger').then((paxTok) => {
+                        if (paxTok) {
+                            sendNativeFcmPush(
+                                paxTok,
+                                'Orderan Dibatalkan',
+                                'Driver membatalkan pesanan ini. Silakan lakukan pemesanan ulang.',
+                                'order_cancelled'
+                            );
+                        }
+                    }).catch(() => {});
+                } catch (e) {}
                 if (unsubGlobalActiveChat) { unsubGlobalActiveChat(); unsubGlobalActiveChat = null; }
                 stopPartnerLiveLocationListener();
                 appState.activeOrderId = null; appState.activeOrderData = null;
@@ -5841,11 +5999,31 @@
                     const cancelBtn = document.getElementById('btn-driver-cancel-order');
                     if (cancelBtn) cancelBtn.classList.add('hidden');
                     await getPublicDoc('orders', order.trxId).update({ status: 'arrived' });
+                    resolvePartnerFcmToken(order, 'passenger').then((paxTok) => {
+                        if (paxTok) {
+                            sendNativeFcmPush(
+                                paxTok,
+                                'Driver Sudah Sampai!',
+                                `Driver ${appState.userData.name} (${appState.userData.plat}) sudah tiba di titik penjemputan!`,
+                                'order_arrived'
+                            );
+                        }
+                    }).catch(() => {});
                 } else if (order.status === 'arrived') {
                     const fareVal = Number(order.fare || 0);
                     const newBalance = Math.max(0, (appState.userData.balance || 0) - 1500);
                     await getPublicDoc('orders', order.trxId).update({ status: 'completed', completedAt: Date.now() });
                     await getPublicDoc('drivers', appState.userData.id).update({ balance: newBalance, isOnline: newBalance >= 1500 ? appState.userData.isOnline : false });
+                    resolvePartnerFcmToken(order, 'passenger').then((paxTok) => {
+                        if (paxTok) {
+                            sendNativeFcmPush(
+                                paxTok,
+                                'Perjalanan Selesai',
+                                `Terima kasih telah menggunakan Gageh Surian! Total ongkos: Rp ${formatRupiah(fareVal)}.`,
+                                'order_completed'
+                            );
+                        }
+                    }).catch(() => {});
                     if (unsubGlobalActiveChat) { unsubGlobalActiveChat(); unsubGlobalActiveChat = null; }
                     stopPartnerLiveLocationListener();
                     appState.userData.balance = newBalance;
@@ -5900,6 +6078,17 @@
                 await getPublicDoc('orders', appState.activeOrderId).collection('messages').add({
                     senderId: appState.userData.id, senderName: appState.userData.name, text: '', imageData: imageDataUrl, timestamp: Date.now()
                 });
+                const partnerRole = appState.role === 'driver' ? 'passenger' : 'driver';
+                resolvePartnerFcmToken(appState.activeOrderData, partnerRole).then((tok) => {
+                    if (tok) {
+                        sendNativeFcmPush(
+                            tok,
+                            `Pesan dari ${appState.userData.name || 'Partner'}`,
+                            'Mengirim foto baru',
+                            'chat'
+                        );
+                    }
+                }).catch(() => {});
             } catch (err) {
                 showDialog('Gagal Mengirim Foto', `Terjadi kendala saat mengirim gambar: ${err.message}`, 'error');
             } finally {
@@ -5938,6 +6127,17 @@
                     await getPublicDoc('orders', appState.activeOrderId).collection('messages').add({
                         senderId: appState.userData.id, senderName: appState.userData.name, text: cleanText, timestamp: Date.now()
                     });
+                    const partnerRole = appState.role === 'driver' ? 'passenger' : 'driver';
+                    resolvePartnerFcmToken(appState.activeOrderData, partnerRole).then((tok) => {
+                        if (tok) {
+                            sendNativeFcmPush(
+                                tok,
+                                `Pesan dari ${appState.userData.name || 'Partner'}`,
+                                cleanText,
+                                'chat'
+                            );
+                        }
+                    }).catch(() => {});
                     scheduleDraftPersist();
                 } catch (err) {
                     input.value = rawText;
@@ -6227,6 +6427,17 @@
                         answer: null,
                         createdAt: Date.now()
                     });
+                    const targetRole = appState.role === 'driver' ? 'passenger' : 'driver';
+                    resolvePartnerFcmToken(order, targetRole).then((tok) => {
+                        if (tok) {
+                            sendNativeFcmPush(
+                                tok,
+                                'Panggilan Suara Masuk',
+                                `${appState.userData.name || 'Partner'} menelepon Anda. Ketuk untuk mengangkat panggilan.`,
+                                'call'
+                            );
+                        }
+                    }).catch(() => {});
                 } catch (netErr) {
                     console.error("WebRTC Signaling Error:", netErr);
                     cleanupWebRTC();

@@ -141,6 +141,7 @@ class BackgroundMonitorService : Service() {
         }
         runCatching {
             BackgroundPollScheduler.onAppSwipedFromRecents(appCtx)
+            startOrSync(appCtx, wakeImmediately = true)
         }
         wakeSignal?.complete(Unit)
     }
@@ -171,6 +172,7 @@ class BackgroundMonitorService : Service() {
         if (!isExplicitStop && session.needsOngoingForegroundNotification) {
             runCatching {
                 BackgroundPollScheduler.onServiceKilledUnexpectedly(appCtx, session)
+                startOrSync(appCtx, wakeImmediately = true)
             }
         } else if (!session.needsOngoingForegroundNotification) {
             NotificationHelper.cancelBackgroundServiceNotification(appCtx)

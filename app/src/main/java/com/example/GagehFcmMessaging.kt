@@ -224,6 +224,9 @@ object FcmTokenManager {
     fun fetchAndCacheToken(context: Context, forceSync: Boolean = false) {
         val appCtx = context.applicationContext
         runCatching {
+            if (com.google.firebase.FirebaseApp.getApps(appCtx).isEmpty()) {
+                com.google.firebase.FirebaseApp.initializeApp(appCtx)
+            }
             FirebaseMessaging.getInstance().token
                 .addOnSuccessListener { token ->
                     FcmDiagnostics.lastTokenError = ""
@@ -242,6 +245,48 @@ object FcmTokenManager {
             FcmDiagnostics.lastTokenError = err.message ?: "FirebaseMessaging belum siap"
         }
         syncTopicSubscriptions(appCtx)
+    }
+
+    fun sendSelfTestPush(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        val cached = getCachedToken(appCtx)
+        if (cached.isNotBlank()) {
+            FcmWorkerClient.sendPushNotificationAsync(
+                targetToken = cached,
+                title = "Tes Push FCM Berhasil!",
+                body = "Jalur Cloudflare Worker -> Google FCM -> HP ini aktif 100%.",
+                type = "test_fcm"
+            )
+            return true
+        }
+        runCatching {
+            if (com.google.firebase.FirebaseApp.getApps(appCtx).isEmpty()) {
+                com.google.firebase.FirebaseApp.initializeApp(appCtx)
+            }
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { token ->
+                    FcmDiagnostics.lastTokenError = ""
+                    val clean = token?.trim().orEmpty()
+                    if (clean.isNotBlank()) {
+                        cacheToken(appCtx, clean)
+                        syncTokenToFirestoreIfNeeded(appCtx, forceSync = true, knownToken = clean)
+                        FcmWorkerClient.sendPushNotificationAsync(
+                            targetToken = clean,
+                            title = "Tes Push FCM Berhasil!",
+                            body = "Jalur Cloudflare Worker -> Google FCM -> HP ini aktif 100%.",
+                            type = "test_fcm"
+                        )
+                    } else {
+                        FcmDiagnostics.lastTokenError = "Token FCM kosong"
+                    }
+                }
+                .addOnFailureListener { err ->
+                    FcmDiagnostics.lastTokenError = err.message ?: "Gagal mengambil token FCM"
+                }
+        }.onFailure { err ->
+            FcmDiagnostics.lastTokenError = err.message ?: "FirebaseMessaging belum siap"
+        }
+        return false
     }
 
     fun syncTokenToFirestoreIfNeeded(

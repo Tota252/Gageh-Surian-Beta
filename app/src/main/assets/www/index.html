@@ -1698,22 +1698,31 @@
                     'gageh-surian-test-' + Date.now(),
                     true
                 );
-                let selfPushQueued = false;
+                const hasDiagBridge = typeof window.AndroidBridge.getFcmDiagnosticsJson === 'function';
+                let beforeDiag = {};
+                if (hasDiagBridge) {
+                    try { beforeDiag = JSON.parse(window.AndroidBridge.getFcmDiagnosticsJson() || '{}'); } catch (_) {}
+                }
                 if (typeof window.AndroidBridge.sendSelfTestFcmPush === 'function') {
-                    selfPushQueued = !!window.AndroidBridge.sendSelfTestFcmPush();
+                    window.AndroidBridge.sendSelfTestFcmPush();
                 }
                 if (sent) {
-                    if (selfPushQueued && typeof window.AndroidBridge.getFcmDiagnosticsJson === 'function') {
-                        await new Promise(r => setTimeout(r, 2200));
+                    if (hasDiagBridge) {
+                        await new Promise(r => setTimeout(r, 2800));
                         try {
                             const diag = JSON.parse(window.AndroidBridge.getFcmDiagnosticsJson() || '{}');
                             const tokenOk = diag.hasToken ? `Ada (${diag.tokenPreview || ''})` : `Kosong (${diag.lastTokenError || 'belum siap'})`;
                             const secretOk = diag.secretConfigured ? 'Terpasang' : 'BELUM DIISI di Secrets AI Studio';
                             const workerStatus = diag.lastWorkerDetail || 'Menunggu';
-                            const fcmRecv = diag.lastFcmReceivedAtMs > 0 ? 'MASUK (Diterima HP!)' : 'Belum masuk';
+                            const fcmReceivedNew = Number(diag.lastFcmReceivedAtMs || 0) > Number(beforeDiag.lastFcmReceivedAtMs || 0);
+                            const fcmRecv = fcmReceivedNew || Number(diag.lastFcmReceivedAtMs || 0) > 0
+                                ? 'MASUK (Diterima HP!)'
+                                : 'BELUM MASUK ke HP';
+                            const allOk = !!(diag.hasToken && diag.secretConfigured && Number(diag.lastWorkerHttpCode) >= 200 && Number(diag.lastWorkerHttpCode) < 300 && fcmReceivedNew);
                             showDialog(
-                                'Hasil Tes Notifikasi & FCM',
-                                `1. Notifikasi Lokal: Aktif\n2. Token FCM HP: ${tokenOk}\n3. Secret APK: ${secretOk}\n4. Sinkron Firestore: ${diag.lastTokenSyncStatus || '-'}\n5. Cloudflare Worker: ${workerStatus}\n6. Sinyal Push FCM: ${fcmRecv}`
+                                allOk ? 'Hasil Tes Notifikasi & FCM (SUKSES)' : 'Hasil Tes FCM (PERLU CEK)',
+                                `1. Notifikasi Lokal: Aktif\n2. Token FCM HP: ${tokenOk}\n3. Secret APK: ${secretOk}\n4. Sinkron Firestore: ${diag.lastTokenSyncStatus || '-'}\n5. Cloudflare Worker: ${workerStatus}\n6. Sinyal Push FCM: ${fcmRecv}`,
+                                allOk ? 'info' : 'error'
                             );
                             return;
                         } catch (_) {}

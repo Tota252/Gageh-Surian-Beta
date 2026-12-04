@@ -169,20 +169,7 @@ class WebAppBridge(
     fun getFcmDiagnosticsJson(): String = FcmDiagnostics.toJson(context)
 
     @JavascriptInterface
-    fun sendSelfTestFcmPush(): Boolean {
-        val token = FcmTokenManager.getCachedToken(context)
-        if (token.isBlank()) {
-            FcmTokenManager.fetchAndCacheToken(context, forceSync = true)
-            return false
-        }
-        FcmWorkerClient.sendPushNotificationAsync(
-            targetToken = token,
-            title = "Tes Push FCM Berhasil!",
-            body = "Jalur Cloudflare Worker -> Google FCM -> HP ini aktif 100%.",
-            type = "test_fcm"
-        )
-        return true
-    }
+    fun sendSelfTestFcmPush(): Boolean = FcmTokenManager.sendSelfTestPush(context)
 
     @JavascriptInterface
     fun syncBackgroundSession(

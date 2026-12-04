@@ -1,0 +1,450 @@
+package com.example
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.webkit.JavascriptInterface
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+
+class WebAppBridge(
+    private val context: Context,
+    private val onRequestMicPermission: () -> Unit,
+    private val onRequestNotifPermission: () -> Unit,
+    private val onRequestLocationPermission: () -> Unit,
+    private val onCallAudioStateChanged: (Boolean) -> Unit,
+    private val onWebAppReady: () -> Unit = {}
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    @JavascriptInterface
+    fun isNativeAndroidApp(): Boolean = true
+
+    @JavascriptInterface
+    fun getAppVersionCode(): Int = BuildConfig.VERSION_CODE
+
+    @JavascriptInterface
+    fun getAppVersionName(): String = BuildConfig.VERSION_NAME
+
+    @JavascriptInterface
+    fun getActiveOtaVersionInfo(): String = OtaWebUpdateManager.getStatusJson(context)
+
+    @JavascriptInterface
+    fun syncRemoteOtaConfig(
+        htmlUrl: String,
+        manifestUrl: String,
+        otaVersion: String,
+        otaUpdatedAt: Long,
+        otaTitle: String,
+        otaMessage: String
+    ): Boolean {
+        return OtaWebUpdateManager.onRemoteConfigHint(
+            context = context,
+            htmlUrl = htmlUrl,
+            manifestUrl = manifestUrl,
+            otaVersion = otaVersion,
+            otaUpdatedAt = otaUpdatedAt,
+            customTitle = otaTitle,
+            customMessage = otaMessage
+        )
+    }
+
+    @JavascriptInterface
+    fun isNotificationSupported(): Boolean = true
+
+    @JavascriptInterface
+    fun notifyWebAppReady() {
+        mainHandler.post { onWebAppReady() }
+    }
+
+    @JavascriptInterface
+    fun hasNotificationPermission(): Boolean =
+        NotificationHelper.hasNotificationPermission(context)
+
+    @JavascriptInterface
+    fun requestNotificationPermission() {
+        mainHandler.post { onRequestNotifPermission() }
+    }
+
+    @JavascriptInterface
+    fun showStatusNotification(title: String, body: String, tag: String, urgent: Boolean): Boolean {
+        if (tag.isNotBlank()) {
+            SessionPrefs.markEventSeen(context, tag)
+        }
+        return NotificationHelper.showStatusNotification(context, title, body, tag, urgent)
+    }
+
+    @JavascriptInterface
+    fun showStatusNotificationWithPayload(
+        title: String,
+        body: String,
+        tag: String,
+        urgent: Boolean,
+        payloadJson: String
+    ): Boolean {
+        if (tag.isNotBlank()) {
+            SessionPrefs.markEventSeen(context, tag)
+        }
+        return NotificationHelper.showStatusNotification(context, title, body, tag, urgent, payloadJson)
+    }
+
+    @JavascriptInterface
+    fun playNotificationSound(kind: String) {
+        NotificationSoundPlayer.playOneShot(context, kind)
+    }
+
+    @JavascriptInterface
+    fun startRingtone(kind: String) {
+        NotificationSoundPlayer.startRinging(context, kind, maxDurationMs = 35_000L)
+    }
+
+    @JavascriptInterface
+    fun stopRingtone() {
+        NotificationSoundPlayer.stopRinging(context)
+    }
+
+    @JavascriptInterface
+    fun syncBackgroundSession(
+        role: String,
+        userId: String,
+        userName: String,
+        isOnline: Boolean,
+        activeOrderId: String,
+        activeOrderStatus: String,
+        driverBalance: Long
+    ) {
+        val currentServer = SessionPrefs.getSession(context).server
+        val session = BackgroundSession(
+            role = role,
+            userId = userId,
+            userName = userName,
+            isOnline = isOnline,
+            activeOrderId = activeOrderId,
+            activeOrderStatus = activeOrderStatus,
+            driverBalance = driverBalance,
+            server = currentServer
+        )
+        SessionPrefs.saveSession(context, session)
+        mainHandler.post {
+            val appCtx = context.applicationContext
+            if (session.isLoggedIn) {
+                BackgroundPollScheduler.syncSchedule(appCtx)
+            } else {
+                BackgroundPollScheduler.cancelAll(appCtx)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun syncAccountServer(server: String) {
+        SessionPrefs.updateAccountServer(context, server)
+    }
+
+    @JavascriptInterface
+    fun saveFullAppStateSnapshot(json: String) {
+        SessionPrefs.saveFullAppStateSnapshot(context, json)
+    }
+
+    @JavascriptInterface
+    fun getFullAppStateSnapshot(): String =
+        SessionPrefs.getFullAppStateSnapshot(context)
+
+    @JavascriptInterface
+    fun getSyncedSessionJson(): String {
+        val s = SessionPrefs.getSession(context)
+        val knownBal = if (s.role == "driver" && s.userId.isNotBlank()) {
+            SessionPrefs.getKnownDriverBalance(context, s.userId)
+        } else {
+            s.driverBalance
+        }
+        return JSONObject().apply {
+            put("role", s.role)
+            put("userId", s.userId)
+            put("userName", s.userName)
+            put("isOnline", s.isOnline)
+            put("activeOrderId", s.activeOrderId)
+            put("activeOrderStatus", s.activeOrderStatus)
+            put("driverBalance", if (knownBal >= 0L) knownBal else s.driverBalance)
+            put("server", s.server)
+        }.toString()
+    }
+
+    @JavascriptInterface
+    fun syncDriverBalanceBaseline(driverId: String, balance: Long) {
+        if (driverId.isNotBlank() && balance >= 0L) {
+            SessionPrefs.setKnownDriverBalance(context, driverId, balance)
+        }
+    }
+
+    @JavascriptInterface
+    fun getKnownDriverBalance(driverId: String): Long =
+        SessionPrefs.getKnownDriverBalance(context, driverId)
+
+    @JavascriptInterface
+    fun hasSeenPersistentEvent(eventKey: String): Boolean =
+        SessionPrefs.hasSeenEvent(context, eventKey)
+
+    @JavascriptInterface
+    fun clearBackgroundSession() {
+        SessionPrefs.clearSession(context)
+        NotificationSoundPlayer.stopRinging(context)
+        mainHandler.post {
+            BackgroundPollScheduler.cancelAll(context.applicationContext)
+        }
+    }
+
+    @JavascriptInterface
+    fun openExternalUrl(url: String) {
+        val safeUrl = url.trim()
+        if (safeUrl.isBlank()) return
+        mainHandler.post {
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun markEventNotified(eventKey: String) {
+        SessionPrefs.markEventSeen(context, eventKey)
+    }
+
+    @JavascriptInterface
+    fun markTopupStatus(trxId: String, status: String) {
+        if (trxId.isNotBlank() && status.isNotBlank()) {
+            SessionPrefs.setTopupStatus(context, trxId, status)
+        }
+    }
+
+    @JavascriptInterface
+    fun hasMicrophonePermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+    @JavascriptInterface
+    fun requestMicrophonePermission() {
+        mainHandler.post { onRequestMicPermission() }
+    }
+
+    @JavascriptInterface
+    fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
+    @JavascriptInterface
+    fun requestLocationPermission() {
+        mainHandler.post { onRequestLocationPermission() }
+    }
+
+    @JavascriptInterface
+    fun canScheduleExactBackgroundAlarms(): Boolean =
+        BackgroundPollScheduler.canScheduleExactAlarms(context)
+
+    @JavascriptInterface
+    fun isBatteryOptimizationIgnored(): Boolean =
+        BackgroundPollScheduler.isIgnoringBatteryOptimizations(context)
+
+    @JavascriptInterface
+    fun openBatteryOptimizationSettings() {
+        mainHandler.post {
+            runCatching {
+                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                } else {
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                }.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }.onFailure {
+                openAppSettings()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun requestExactBackgroundAlarmPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            mainHandler.post {
+                runCatching {
+                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                }.onFailure {
+                    openAppSettings()
+                }
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun setCallAudioMode(inCall: Boolean, speakerOn: Boolean) {
+        mainHandler.post {
+            onCallAudioStateChanged(inCall)
+            val am = audioManager ?: return@post
+            try {
+                if (inCall) {
+                    NotificationSoundPlayer.stopRinging(context)
+                    requestCallAudioFocus(am)
+                    am.mode = AudioManager.MODE_IN_COMMUNICATION
+                    applySpeakerRouting(am, speakerOn)
+                } else {
+                    clearSpeakerRouting(am)
+                    am.mode = AudioManager.MODE_NORMAL
+                    abandonCallAudioFocus(am)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun setSpeakerphoneOn(speakerOn: Boolean) {
+        mainHandler.post {
+            val am = audioManager ?: return@post
+            try {
+                applySpeakerRouting(am, speakerOn)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun copyToClipboard(text: String): Boolean {
+        return try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return false
+            clipboard.setPrimaryClip(ClipData.newPlainText("Gageh Surian", text))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun openAppSettings() {
+        mainHandler.post {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(intent) }
+        }
+    }
+
+    @JavascriptInterface
+    fun openAppNotificationSettings() {
+        mainHandler.post {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
+                }
+            }.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(intent) }
+        }
+    }
+
+    fun releaseAudioState() {
+        NotificationSoundPlayer.stopRinging(context)
+        val am = audioManager ?: return
+        try {
+            clearSpeakerRouting(am)
+            am.mode = AudioManager.MODE_NORMAL
+            abandonCallAudioFocus(am)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun requestCallAudioFocus(am: AudioManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val focusReq = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .build()
+                .also { audioFocusRequest = it }
+            am.requestAudioFocus(focusReq)
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        }
+    }
+
+    private fun abandonCallAudioFocus(am: AudioManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            am.abandonAudioFocus(null)
+        }
+    }
+
+    private fun applySpeakerRouting(am: AudioManager, speakerOn: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val targetType = if (speakerOn) {
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            } else {
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+            }
+            val device = am.availableCommunicationDevices.firstOrNull { it.type == targetType }
+            if (device != null) {
+                am.setCommunicationDevice(device)
+            } else {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = speakerOn
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = speakerOn
+        }
+    }
+
+    private fun clearSpeakerRouting(am: AudioManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            am.clearCommunicationDevice()
+        } else {
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = false
+        }
+    }
+}

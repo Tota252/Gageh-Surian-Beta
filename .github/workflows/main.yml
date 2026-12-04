@@ -1,0 +1,50 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      GRADLE_OPTS: "-Dorg.gradle.daemon=false -Xmx4g"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Prepare SDK & Debug Keystore
+        run: |
+          echo "sdk.dir=/usr/local/lib/android/sdk" > local.properties
+          yes | sdkmanager --licenses || true
+          yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" || true
+          if [ ! -f "debug.keystore" ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Gageh Surian, OU=Dev, O=Gageh Surian, L=Solok, S=Sumbar, C=ID"
+          fi
+
+      - name: Build Debug APK
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon 2>&1 | tee build.log || {
+            echo "=== RINGKASAN ERROR ==="
+            grep -E "FAILURE:|What went wrong:|Execution failed for task|google-services\.json|Could not find|Could not resolve|Unresolved reference|keystore" -A 4 build.log || tail -n 30 build.log
+            exit 1
+          }
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gageh-Surian-APK
+          path: app/build/outputs/apk/debug/*.apk

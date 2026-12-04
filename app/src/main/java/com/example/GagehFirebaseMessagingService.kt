@@ -38,6 +38,8 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
             val collection = if (session.role == "driver") "drivers" else "passengers"
             val url = "$FIRESTORE_BASE/$collection/$userId?updateMask.fieldPaths=fcmToken&updateMask.fieldPaths=lastFcmUpdate"
 
+            val authToken = SessionPrefs.getCachedAuthToken(appCtx)?.first
+
             val nowMs = System.currentTimeMillis()
             val jsonBody = JSONObject().apply {
                 put("fields", JSONObject().apply {
@@ -48,11 +50,13 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
 
             Thread {
                 runCatching {
-                    val req = Request.Builder()
+                    val reqBuilder = Request.Builder()
                         .url(url)
                         .patch(jsonBody.toRequestBody(JSON_MEDIA))
-                        .build()
-                    httpClient.newCall(req).execute().close()
+                    if (!authToken.isNullOrBlank()) {
+                        reqBuilder.header("Authorization", "Bearer $authToken")
+                    }
+                    httpClient.newCall(reqBuilder.build()).execute().close()
                 }
             }.start()
         }
@@ -67,7 +71,6 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)
         val appCtx = applicationContext
-        val session = SessionPrefs.getSession(appCtx)
 
         val data = remoteMessage.data
         val notification = remoteMessage.notification
@@ -92,7 +95,7 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
         val isOrder = type.contains("order") || tag.startsWith("inc-") || tag.startsWith("pax-")
         val urgent = isCall || isOrder || type.contains("urgent") || type.contains("alert")
 
-        // Ensure notification channels exist
+        // Ensure notification channels exist with IMPORTANCE_HIGH
         NotificationHelper.ensureChannels(appCtx)
 
         // Show status notification with high priority

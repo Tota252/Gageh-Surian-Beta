@@ -309,8 +309,8 @@ class BackgroundMonitorService : Service() {
 
                 val waitMs = when {
                     SessionPrefs.isAppForeground -> 2_500L
-                    latest.isOnline || latest.activeOrderId.isNotBlank() -> 700L
-                    else -> 2_000L
+                    latest.isOnline || latest.activeOrderId.isNotBlank() -> 500L
+                    else -> 1_500L
                 }
                 val signal = CompletableDeferred<Unit>().also { wakeSignal = it }
                 withTimeoutOrNull(waitMs) {

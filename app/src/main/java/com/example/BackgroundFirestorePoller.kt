@@ -169,7 +169,7 @@ object BackgroundFirestorePoller {
                     async(Dispatchers.IO) { pollAdminStatusNotifications(appCtx, session, token) }
                 } else null
 
-                if (session.role == "driver") {
+                if (session.role.trim().lowercase() == "driver") {
                     val p1 = if (shouldPollProfile) {
                         lastProfilePollMs = nowMs
                         async(Dispatchers.IO) { pollDriverProfile(appCtx, session, token) }
@@ -178,13 +178,11 @@ object BackgroundFirestorePoller {
                         lastDriverTopupPollMs = nowMs
                         async(Dispatchers.IO) { pollDriverTopups(appCtx, session, token) }
                     } else null
-                    val p3 = if (session.isOnline || session.activeOrderId.isNotBlank()) {
-                        async(Dispatchers.IO) { pollDriverOrders(appCtx, session, token) }
-                    } else null
+                    val p3 = async(Dispatchers.IO) { pollDriverOrders(appCtx, session, token) }
                     p1?.await()
                     p2?.await()
-                    p3?.await()
-                } else if (session.role == "passenger") {
+                    p3.await()
+                } else if (session.role.trim().lowercase() == "passenger") {
                     val p1 = if (shouldPollProfile) {
                         lastProfilePollMs = nowMs
                         async(Dispatchers.IO) { pollPassengerProfile(appCtx, session, token) }
@@ -514,9 +512,9 @@ object BackgroundFirestorePoller {
             }
             val isExplicitTarget = targetIds.contains(session.userId)
             val matchesRole = when (targetType) {
-                "all" -> session.role == "driver" || session.role == "passenger"
-                "all_drivers", "driver" -> session.role == "driver"
-                "all_passengers", "passenger" -> session.role == "passenger"
+                "all" -> session.role.trim().lowercase() == "driver" || session.role.trim().lowercase() == "passenger"
+                "all_drivers", "driver" -> session.role.trim().lowercase() == "driver"
+                "all_passengers", "passenger" -> session.role.trim().lowercase() == "passenger"
                 "selected", "single_passenger", "checklist", "account" -> isExplicitTarget
                 else -> false
             }
@@ -705,7 +703,7 @@ object BackgroundFirestorePoller {
         }
 
         val refreshedSession = SessionPrefs.getSession(context)
-        if (currentActiveId.isBlank() && refreshedSession.activeOrderId.isBlank() && refreshedSession.isOnline) {
+        if (currentActiveId.isBlank() && refreshedSession.activeOrderId.isBlank()) {
             val searchingDocs = runSingleFieldQuery(context, "orders", "targetDriverId", session.userId, token, limit = 5)
                 ?: emptyList()
             for (doc in searchingDocs) {

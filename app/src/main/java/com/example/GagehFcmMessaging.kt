@@ -412,7 +412,7 @@ object FcmTokenManager {
             return
         }
 
-        val col = if (session.role == "driver") "drivers" else "passengers"
+        val col = if (session.role.trim().lowercase() == "driver") "drivers" else "passengers"
         val signature = "${session.role}|${session.userId}|$token"
         val alreadySynced = prefs(appCtx).getString(KEY_SYNCED_SIGNATURE, "").orEmpty() == signature
         if (!forceSync && alreadySynced) {
@@ -451,7 +451,7 @@ object FcmTokenManager {
             if (!ensureFirebaseInitialized(appCtx)) return@runCatching
             val fm = FirebaseMessaging.getInstance()
             fm.subscribeToTopic(TOPIC_ALL)
-            when (session.role) {
+            when (session.role.trim().lowercase()) {
                 "driver" -> {
                     fm.subscribeToTopic(TOPIC_DRIVERS)
                     fm.unsubscribeFromTopic(TOPIC_PASSENGERS)

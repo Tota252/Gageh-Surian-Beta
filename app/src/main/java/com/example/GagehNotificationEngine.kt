@@ -721,15 +721,15 @@ object GagehNotificationEngine {
         ensureChannels(context)
         val statusLower = session.activeOrderStatus.trim().lowercase()
         val (title, desc) = when {
-            session.role == "driver" && session.hasActiveTransaction -> {
+            session.role.trim().lowercase() == "driver" && session.hasActiveTransaction -> {
                 context.getString(R.string.bg_service_title_driver_active) to
                     context.getString(R.string.bg_service_desc_driver_active)
             }
-            session.role == "driver" -> {
+            session.role.trim().lowercase() == "driver" -> {
                 context.getString(R.string.bg_service_title_driver_online) to
                     context.getString(R.string.bg_service_desc_driver)
             }
-            session.role == "passenger" && (statusLower == "searching" || statusLower.isBlank()) -> {
+            session.role.trim().lowercase() == "passenger" && (statusLower == "searching" || statusLower.isBlank()) -> {
                 context.getString(R.string.bg_service_title_passenger_search) to
                     context.getString(R.string.bg_service_desc_passenger_search)
             }

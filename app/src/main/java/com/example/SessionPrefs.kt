@@ -15,7 +15,7 @@ data class BackgroundSession(
     val server: String = "27373"
 ) {
     val isLoggedIn: Boolean
-        get() = (role == "driver" || role == "passenger") && userId.isNotBlank()
+        get() = (role.trim().lowercase() == "driver" || role.trim().lowercase() == "passenger") && userId.isNotBlank()
 
     val hasActiveTransaction: Boolean
         get() {
@@ -27,8 +27,8 @@ data class BackgroundSession(
     val needsOngoingForegroundNotification: Boolean
         get() = when {
             !isLoggedIn -> false
-            role == "driver" -> isOnline || hasActiveTransaction
-            role == "passenger" -> hasActiveTransaction
+            role.trim().lowercase() == "driver" -> isOnline || hasActiveTransaction
+            role.trim().lowercase() == "passenger" -> hasActiveTransaction
             else -> false
         }
 }

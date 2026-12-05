@@ -122,6 +122,10 @@ class MainActivity : ComponentActivity() {
     private var isWebAppReady: Boolean = false
     private var wasStoppedInBackground: Boolean = false
     private var lastRenderCrashMs: Long = 0L
+    @Volatile
+    private var isGoogleSignInInProgress: Boolean = false
+    @Volatile
+    private var pendingGoogleSignInResultJson: String? = null
 
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -211,14 +215,19 @@ class MainActivity : ComponentActivity() {
                 dispatchPendingNotifClick()
             },
             onStartGoogleSignIn = {
+                isGoogleSignInInProgress = true
+                pendingGoogleSignInResultJson = null
                 GoogleAuthHelper.signIn(this, lifecycleScope) { resultJson ->
-                    evaluateJs(
-                        "if (typeof window.__onNativeGoogleSignInResult === 'function') { " +
-                            "window.__onNativeGoogleSignInResult(${JSONObject.quote(resultJson)}); }"
-                    )
+                    isGoogleSignInInProgress = false
+                    pendingGoogleSignInResultJson = resultJson
+                    runOnUiThread {
+                        dispatchPendingGoogleSignInResult()
+                    }
                 }
             },
             onSignOutGoogle = {
+                isGoogleSignInInProgress = false
+                pendingGoogleSignInResultJson = null
                 GoogleAuthHelper.signOut(this, lifecycleScope)
             }
         )
@@ -318,6 +327,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         SessionPrefs.isAppForeground = true
         runCatching { webView?.onResume() }
+        dispatchPendingGoogleSignInResult()
         viewModel.refreshPermissions(this)
         runCatching { GagehNotificationEngine.onAppForegrounded(this) }
         runCatching { FcmTokenManager.syncTokenToFirestoreIfNeeded(this) }
@@ -369,7 +379,7 @@ class MainActivity : ComponentActivity() {
                 null
             )
         }
-        if (!viewModel.uiState.value.isInVoiceCall) {
+        if (!viewModel.uiState.value.isInVoiceCall && !isGoogleSignInInProgress) {
             runCatching { webView?.onPause() }
         }
         runCatching {
@@ -694,6 +704,20 @@ class MainActivity : ComponentActivity() {
     private fun evaluateJs(script: String) {
         webView?.post {
             webView?.evaluateJavascript(script, null)
+        }
+    }
+
+    private fun dispatchPendingGoogleSignInResult() {
+        val wv = webView ?: return
+        val json = pendingGoogleSignInResultJson ?: return
+        pendingGoogleSignInResultJson = null
+        wv.post {
+            runCatching { wv.onResume() }
+            wv.evaluateJavascript(
+                "if (typeof window.__onNativeGoogleSignInResult === 'function') { " +
+                    "window.__onNativeGoogleSignInResult(${JSONObject.quote(json)}); }",
+                null
+            )
         }
     }
 

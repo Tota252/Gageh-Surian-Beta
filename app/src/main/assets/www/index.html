@@ -1501,6 +1501,9 @@
                 fbApp = firebase.apps && firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
                 auth = firebase.auth();
                 db = firebase.firestore();
+                try {
+                    db.settings({ experimentalAutoDetectLongPolling: true });
+                } catch (_) {}
             }
         } catch (err) {
             console.error("Firebase Init Error:", err);
@@ -5021,6 +5024,204 @@
         let activeGoogleSignInResolver = null;
         let activeGoogleSignInTimeout = null;
 
+        function withTimeoutPromise(promise, ms, timeoutMessage = 'Waktu tunggu koneksi ke server habis.') {
+            return new Promise((resolve, reject) => {
+                let settled = false;
+                const timer = setTimeout(() => {
+                    if (!settled) {
+                        settled = true;
+                        reject(new Error(timeoutMessage));
+                    }
+                }, ms);
+                Promise.resolve(promise).then(
+                    (val) => {
+                        if (!settled) {
+                            settled = true;
+                            clearTimeout(timer);
+                            resolve(val);
+                        }
+                    },
+                    (err) => {
+                        if (!settled) {
+                            settled = true;
+                            clearTimeout(timer);
+                            reject(err);
+                        }
+                    }
+                );
+            });
+        }
+
+        function decodeFirestoreRestValue(val) {
+            if (!val || typeof val !== 'object') return null;
+            if ('stringValue' in val) return String(val.stringValue);
+            if ('booleanValue' in val) return Boolean(val.booleanValue);
+            if ('integerValue' in val) return Number(val.integerValue);
+            if ('doubleValue' in val) return Number(val.doubleValue);
+            if ('nullValue' in val) return null;
+            if ('timestampValue' in val) return String(val.timestampValue);
+            if ('arrayValue' in val) {
+                const vals = Array.isArray(val.arrayValue?.values) ? val.arrayValue.values : [];
+                return vals.map(decodeFirestoreRestValue);
+            }
+            if ('mapValue' in val) {
+                const out = {};
+                const fields = val.mapValue?.fields || {};
+                Object.keys(fields).forEach((k) => {
+                    out[k] = decodeFirestoreRestValue(fields[k]);
+                });
+                return out;
+            }
+            return null;
+        }
+
+        function encodeFirestoreRestValue(val) {
+            if (val === null || val === undefined) return { nullValue: null };
+            if (typeof val === 'boolean') return { booleanValue: val };
+            if (typeof val === 'number') {
+                return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+            }
+            if (typeof val === 'string') return { stringValue: val };
+            if (Array.isArray(val)) {
+                return { arrayValue: { values: val.map(encodeFirestoreRestValue) } };
+            }
+            if (typeof val === 'object') {
+                const fields = {};
+                Object.keys(val).forEach((k) => {
+                    if (val[k] !== undefined) fields[k] = encodeFirestoreRestValue(val[k]);
+                });
+                return { mapValue: { fields } };
+            }
+            return { stringValue: String(val) };
+        }
+
+        function decodeFirestoreRestDoc(doc) {
+            if (!doc || !doc.fields) return null;
+            const out = {};
+            Object.keys(doc.fields).forEach((k) => {
+                out[k] = decodeFirestoreRestValue(doc.fields[k]);
+            });
+            if (!out.id && doc.name) {
+                const parts = String(doc.name).split('/');
+                out.id = parts[parts.length - 1] || '';
+            }
+            return out;
+        }
+
+        async function getOptionalFirebaseIdToken() {
+            try {
+                if (auth && auth.currentUser && typeof auth.currentUser.getIdToken === 'function') {
+                    return await withTimeoutPromise(auth.currentUser.getIdToken(), 1500, 'Token timeout');
+                }
+            } catch (_) {}
+            return null;
+        }
+
+        async function queryDriversViaRest(fieldPath, stringValue, timeoutMs = 7500) {
+            const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents:runQuery?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+            const payload = JSON.stringify({
+                structuredQuery: {
+                    from: [{ collectionId: 'drivers' }],
+                    where: {
+                        fieldFilter: {
+                            field: { fieldPath },
+                            op: 'EQUAL',
+                            value: { stringValue: String(stringValue) }
+                        }
+                    },
+                    limit: 5
+                }
+            });
+            const idToken = await getOptionalFirebaseIdToken();
+            const doFetch = async (useToken) => {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), timeoutMs);
+                try {
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (useToken && idToken) headers['Authorization'] = `Bearer ${idToken}`;
+                    const resp = await fetch(url, { method: 'POST', headers, body: payload, signal: controller.signal });
+                    if (!resp.ok) {
+                        const err = new Error(`HTTP ${resp.status}`);
+                        err.httpStatus = resp.status;
+                        throw err;
+                    }
+                    const rows = await resp.json();
+                    const docs = [];
+                    if (Array.isArray(rows)) {
+                        rows.forEach((row) => {
+                            if (row && row.document) {
+                                const parsed = decodeFirestoreRestDoc(row.document);
+                                if (parsed) docs.push(parsed);
+                            }
+                        });
+                    }
+                    return docs;
+                } finally {
+                    clearTimeout(timer);
+                }
+            };
+            try {
+                return await doFetch(Boolean(idToken));
+            } catch (err) {
+                if (idToken && (err?.httpStatus === 401 || err?.httpStatus === 403)) {
+                    return await doFetch(false);
+                }
+                throw err;
+            }
+        }
+
+        async function writeDriverDocSafe(driverId, payloadObj, isMerge = false) {
+            const timeoutMs = 6500;
+            try {
+                if (db) {
+                    const ref = getPublicDoc('drivers', driverId);
+                    const op = isMerge ? ref.set(payloadObj, { merge: true }) : ref.set(payloadObj);
+                    await withTimeoutPromise(op, timeoutMs, 'Firestore write timeout');
+                    return;
+                }
+            } catch (_) {}
+
+            const fields = {};
+            Object.keys(payloadObj).forEach((k) => {
+                if (payloadObj[k] !== undefined) fields[k] = encodeFirestoreRestValue(payloadObj[k]);
+            });
+            const masks = isMerge
+                ? Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&')
+                : '';
+            const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/drivers/${encodeURIComponent(driverId)}?key=${encodeURIComponent(firebaseConfig.apiKey)}${masks ? `&${masks}` : ''}`;
+            const idToken = await getOptionalFirebaseIdToken();
+            const doPatch = async (useToken) => {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 8000);
+                try {
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (useToken && idToken) headers['Authorization'] = `Bearer ${idToken}`;
+                    const resp = await fetch(url, {
+                        method: 'PATCH',
+                        headers,
+                        body: JSON.stringify({ fields }),
+                        signal: controller.signal
+                    });
+                    if (!resp.ok) {
+                        const err = new Error(`Gagal menyimpan ke server (HTTP ${resp.status})`);
+                        err.httpStatus = resp.status;
+                        throw err;
+                    }
+                } finally {
+                    clearTimeout(timer);
+                }
+            };
+            try {
+                await doPatch(Boolean(idToken));
+            } catch (err) {
+                if (idToken && (err?.httpStatus === 401 || err?.httpStatus === 403)) {
+                    await doPatch(false);
+                    return;
+                }
+                throw err;
+            }
+        }
+
         window.__onNativeGoogleSignInResult = function(rawJson) {
             let parsed = { ok: false, cancelled: false, error: 'Respons login Google tidak valid.' };
             try {
@@ -5072,16 +5273,24 @@
         async function requestGoogleAccountSignIn() {
             if (hasNativeAndroidBridge() && typeof window.AndroidBridge.startGoogleSignIn === 'function') {
                 return await new Promise((resolve) => {
-                    if (activeGoogleSignInTimeout) clearTimeout(activeGoogleSignInTimeout);
+                    if (activeGoogleSignInTimeout) {
+                        clearTimeout(activeGoogleSignInTimeout);
+                        activeGoogleSignInTimeout = null;
+                    }
+                    if (typeof activeGoogleSignInResolver === 'function') {
+                        const prev = activeGoogleSignInResolver;
+                        activeGoogleSignInResolver = null;
+                        try { prev({ ok: false, cancelled: true, error: '' }); } catch (_) {}
+                    }
                     activeGoogleSignInResolver = resolve;
                     activeGoogleSignInTimeout = setTimeout(() => {
                         const r = activeGoogleSignInResolver;
                         activeGoogleSignInResolver = null;
                         activeGoogleSignInTimeout = null;
                         if (typeof r === 'function') {
-                            r({ ok: false, cancelled: false, error: 'Waktu pemilihan Akun Google habis. Silakan coba lagi.' });
+                            r({ ok: false, cancelled: false, error: 'Waktu pemilihan Akun Google habis. Pastikan koneksi internet aktif lalu coba lagi.' });
                         }
-                    }, 90000);
+                    }, 45000);
                     try {
                         window.AndroidBridge.startGoogleSignIn();
                     } catch (e) {
@@ -5120,25 +5329,53 @@
             return { ok: false, cancelled: false, error: 'Login Google memerlukan aplikasi Android Gageh Surian terbaru.' };
         }
 
+        function pickActiveDriverFromList(list) {
+            let picked = null;
+            (list || []).forEach((d) => {
+                if (!d) return;
+                if (isAccountSuspendedData(d) || (!d.deletedByAdmin && d.status !== 'deleted')) {
+                    picked = d;
+                }
+            });
+            return picked;
+        }
+
+        async function queryDriverByFieldSafe(fieldPath, value) {
+            if (!value) return null;
+            let sdkErr = null;
+            if (db) {
+                try {
+                    const snap = await withTimeoutPromise(
+                        getPublicCol('drivers').where(fieldPath, '==', value).get(),
+                        6000,
+                        'Koneksi Firestore lambat.'
+                    );
+                    const docs = [];
+                    snap.forEach((docSnap) => docs.push(docSnap.data()));
+                    return pickActiveDriverFromList(docs);
+                } catch (err) {
+                    sdkErr = err;
+                }
+            }
+            try {
+                const restDocs = await queryDriversViaRest(fieldPath, value, 7500);
+                return pickActiveDriverFromList(restDocs);
+            } catch (restErr) {
+                throw new Error(restErr?.message || sdkErr?.message || 'Gagal menghubungi server database.');
+            }
+        }
+
         async function findDriverByGoogleAccount(uid, email) {
-            await ensureFirebaseAuth();
-            let foundDriver = null;
+            await withTimeoutPromise(ensureFirebaseAuth(), 3500, 'Auth timeout').catch(() => null);
             const cleanUid = String(uid || '').trim();
             const cleanEmail = String(email || '').trim().toLowerCase();
 
+            let foundDriver = null;
             if (cleanUid) {
-                const uidSnap = await getPublicCol('drivers').where('googleUid', '==', cleanUid).get();
-                uidSnap.forEach(docSnap => {
-                    const d = docSnap.data();
-                    if (isAccountSuspendedData(d) || (!d.deletedByAdmin && d.status !== 'deleted')) foundDriver = d;
-                });
+                foundDriver = await queryDriverByFieldSafe('googleUid', cleanUid);
             }
             if (!foundDriver && cleanEmail) {
-                const emailSnap = await getPublicCol('drivers').where('email', '==', cleanEmail).get();
-                emailSnap.forEach(docSnap => {
-                    const d = docSnap.data();
-                    if (isAccountSuspendedData(d) || (!d.deletedByAdmin && d.status !== 'deleted')) foundDriver = d;
-                });
+                foundDriver = await queryDriverByFieldSafe('email', cleanEmail);
             }
             return foundDriver;
         }
@@ -5162,13 +5399,13 @@
 
             if (googleUser && driverDoc.id && (!driverDoc.googleUid || !driverDoc.email)) {
                 try {
-                    await getPublicDoc('drivers', driverDoc.id).update({
+                    await writeDriverDocSafe(driverDoc.id, {
                         googleUid: mergedDriver.googleUid,
                         email: mergedDriver.email,
                         ...(mergedDriver.photoUrl ? { photoUrl: mergedDriver.photoUrl } : {}),
                         lastLoginMethod: 'google',
                         lastSeen: Date.now()
-                    });
+                    }, true);
                 } catch (_) {}
             }
 
@@ -5187,12 +5424,15 @@
 
         window.startDriverRegistrationWithGoogle = async (btnEl = null) => {
             await window.withFirebaseButtonLoading(btnEl, async () => {
-                const gRes = await requestGoogleAccountSignIn();
-                if (!gRes || gRes.cancelled) return;
-                if (!gRes.ok) {
-                    return showDialog('Gagal Memilih Akun Google', gRes.error || 'Tidak dapat terhubung ke Akun Google.', 'error');
-                }
                 try {
+                    const gRes = await requestGoogleAccountSignIn();
+                    if (!gRes) {
+                        return showDialog('Gagal Memilih Akun Google', 'Tidak ada respons dari pemilih Akun Google.', 'error');
+                    }
+                    if (gRes.cancelled) return;
+                    if (!gRes.ok) {
+                        return showDialog('Gagal Memilih Akun Google', gRes.error || 'Tidak dapat terhubung ke Akun Google.', 'error');
+                    }
                     const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email);
                     if (existing) {
                         await completeDriverLoginSession(existing, gRes);
@@ -5200,19 +5440,22 @@
                     }
                     openSeparateDriverRegisterWindow(gRes);
                 } catch (err) {
-                    showDialog('Gagal Memeriksa Akun', `Terjadi kendala server: ${err.message}`, 'error');
+                    showDialog('Gagal Memeriksa Akun', `Terjadi kendala server: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
                 }
             }, { fallbackId: btnEl?.id || 'btn-start-driver-google-register', loadingText: 'Membuka Akun Google...' });
         };
 
         window.connectGoogleForDriverRegister = async (btnEl = null) => {
             await window.withFirebaseButtonLoading(btnEl, async () => {
-                const gRes = await requestGoogleAccountSignIn();
-                if (!gRes || gRes.cancelled) return;
-                if (!gRes.ok) {
-                    return showDialog('Gagal Memilih Akun Google', gRes.error || 'Tidak dapat terhubung ke Akun Google.', 'error');
-                }
                 try {
+                    const gRes = await requestGoogleAccountSignIn();
+                    if (!gRes) {
+                        return showDialog('Gagal Memilih Akun Google', 'Tidak ada respons dari pemilih Akun Google.', 'error');
+                    }
+                    if (gRes.cancelled) return;
+                    if (!gRes.ok) {
+                        return showDialog('Gagal Memilih Akun Google', gRes.error || 'Tidak dapat terhubung ke Akun Google.', 'error');
+                    }
                     const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email);
                     if (existing) {
                         await completeDriverLoginSession(existing, gRes);
@@ -5220,7 +5463,7 @@
                     }
                     setPendingDriverGoogleAuth(gRes);
                 } catch (err) {
-                    showDialog('Gagal Memeriksa Akun', `Terjadi kendala server: ${err.message}`, 'error');
+                    showDialog('Gagal Memeriksa Akun', `Terjadi kendala server: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
                 }
             }, { fallbackId: btnEl?.id || 'btn-reg-change-google', loadingText: 'Memilih Google...' });
         };
@@ -5236,7 +5479,10 @@
                 try {
                     if (!pendingDriverGoogleAuth) {
                         const gRes = await requestGoogleAccountSignIn();
-                        if (!gRes || gRes.cancelled) return;
+                        if (!gRes) {
+                            return showDialog('Akun Google Diperlukan', 'Tidak ada respons dari pemilih Akun Google.', 'error');
+                        }
+                        if (gRes.cancelled) return;
                         if (!gRes.ok) {
                             return showDialog('Akun Google Diperlukan', gRes.error || 'Pilih Akun Google untuk mendaftar sebagai Mitra Driver.', 'error');
                         }
@@ -5248,7 +5494,7 @@
                         setPendingDriverGoogleAuth(gRes);
                     }
 
-                    await ensureFirebaseAuth();
+                    await withTimeoutPromise(ensureFirebaseAuth(), 3500, 'Auth timeout').catch(() => null);
                     const driverId = generateRandomCode(6);
                     const currentLoc = getCurrentLocationLabel();
                     const drvFcmToken = getNativeFcmToken();
@@ -5273,10 +5519,10 @@
                         lastSeen: Date.now(),
                         ...(drvFcmToken ? { fcmToken: drvFcmToken } : {})
                     };
-                    await getPublicDoc('drivers', driverId).set(newDriver);
+                    await writeDriverDocSafe(driverId, newDriver, false);
                     await completeDriverLoginSession(newDriver, pendingDriverGoogleAuth);
                 } catch (err) {
-                    showDialog('Gagal Mendaftar', `Terjadi kendala server: ${err.message}`, 'error');
+                    showDialog('Gagal Mendaftar', `Terjadi kendala server: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
                 }
             }, { fallbackId: 'btn-register-driver', loadingText: 'Mendaftarkan Akun...' });
         };
@@ -5285,7 +5531,10 @@
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 try {
                     const gRes = await requestGoogleAccountSignIn();
-                    if (!gRes || gRes.cancelled) return;
+                    if (!gRes) {
+                        return showDialog('Gagal Login Google', 'Tidak ada respons dari pemilih Akun Google.', 'error');
+                    }
+                    if (gRes.cancelled) return;
                     if (!gRes.ok) {
                         return showDialog('Gagal Login Google', gRes.error || 'Tidak dapat masuk dengan Akun Google.', 'error');
                     }
@@ -5303,7 +5552,7 @@
                         'info'
                     );
                 } catch (err) {
-                    showDialog('Gagal Login', `Terjadi kendala server: ${err.message}`, 'error');
+                    showDialog('Gagal Login', `Terjadi kendala server: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
                 }
             }, { fallbackId: 'btn-login-driver-google', loadingText: 'Membuka Akun Google...' });
         };
@@ -5315,15 +5564,17 @@
             }
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 try {
-                    await ensureFirebaseAuth();
-                    const snap = await getPublicDoc('drivers', legacyId).get().catch(() => null);
-                    const legacyDriver = (snap && snap.exists) ? snap.data() : null;
+                    await withTimeoutPromise(ensureFirebaseAuth(), 3500, 'Auth timeout').catch(() => null);
+                    const legacyDriver = await queryDriverByFieldSafe('id', legacyId);
                     if (!legacyDriver || (!isAccountSuspendedData(legacyDriver) && (legacyDriver.deletedByAdmin || legacyDriver.status === 'deleted'))) {
                         return showDialog('ID Tidak Ditemukan', 'ID Driver 6 digit tidak terdaftar atau telah dihapus oleh admin.', 'error');
                     }
 
                     const gRes = pendingDriverGoogleAuth ? { ok: true, ...pendingDriverGoogleAuth } : await requestGoogleAccountSignIn();
-                    if (!gRes || gRes.cancelled) return;
+                    if (!gRes) {
+                        return showDialog('Gagal Login Google', 'Tidak ada respons dari pemilih Akun Google.', 'error');
+                    }
+                    if (gRes.cancelled) return;
                     if (!gRes.ok) {
                         return showDialog('Gagal Login Google', gRes.error || 'Tidak dapat memilih Akun Google.', 'error');
                     }
@@ -5337,13 +5588,13 @@
                         return showDialog('Email Google Sudah Dipakai', `Akun Google ${gRes.email} sudah terhubung ke ID Driver ${alreadyBoundDriver.id}.`, 'error');
                     }
 
-                    await getPublicDoc('drivers', legacyDriver.id).update({
+                    await writeDriverDocSafe(legacyDriver.id, {
                         googleUid: gRes.uid,
                         email: gRes.email,
                         ...(gRes.photoUrl ? { photoUrl: gRes.photoUrl } : {}),
                         lastLoginMethod: 'google',
                         lastSeen: Date.now()
-                    });
+                    }, true);
                     await completeDriverLoginSession({
                         ...legacyDriver,
                         googleUid: gRes.uid,
@@ -5351,7 +5602,7 @@
                         photoUrl: gRes.photoUrl || legacyDriver.photoUrl || ''
                     }, gRes);
                 } catch (err) {
-                    showDialog('Gagal Menautkan Akun', `Terjadi kendala server: ${err.message}`, 'error');
+                    showDialog('Gagal Menautkan Akun', `Terjadi kendala server: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
                 }
             }, { fallbackId: 'btn-link-legacy-google', loadingText: 'Menautkan Akun...' });
         };

@@ -8,24 +8,34 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 object GoogleAuthHelper {
     private const val TAG = "GagehGoogleAuth"
+    private const val FIREBASE_AUTH_TIMEOUT_MS = 12_000L
+
+    @Volatile
+    private var activeSignInJob: Job? = null
 
     fun signIn(
         activity: Activity,
@@ -51,52 +61,117 @@ object GoogleAuthHelper {
             return
         }
 
+        activeSignInJob?.cancel()
         val credentialManager = CredentialManager.create(activity)
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
             .build()
 
-        scope.launch {
+        activeSignInJob = scope.launch {
             try {
                 val response = credentialManager.getCredential(activity, request)
                 val credential = response.credential
                 if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
                     val idToken = googleCred.idToken
+                    if (idToken.isBlank()) {
+                        deliverResult(
+                            onResultJson,
+                            errorJson(cancelled = false, message = "Token Akun Google kosong. Silakan coba lagi.")
+                        )
+                        return@launch
+                    }
                     val firebaseCredential = GoogleAuthProvider.getCredential(idToken, null)
-                    val authUser = signInFirebaseCredential(firebaseCredential)
+                    val authUser = withTimeout(FIREBASE_AUTH_TIMEOUT_MS) {
+                        signInFirebaseCredential(firebaseCredential)
+                    }
                     val email = (authUser?.email ?: googleCred.id).trim().lowercase()
                     val displayName = (authUser?.displayName ?: googleCred.displayName ?: "").trim()
                     val photoUrl = (authUser?.photoUrl?.toString() ?: googleCred.profilePictureUri?.toString() ?: "").trim()
                     val uid = authUser?.uid?.trim().orEmpty()
 
+                    val valid = uid.isNotBlank() && email.isNotBlank()
                     val json = JSONObject().apply {
-                        put("ok", uid.isNotBlank() && email.isNotBlank())
+                        put("ok", valid)
                         put("cancelled", false)
                         put("uid", uid)
                         put("email", email)
                         put("displayName", displayName)
                         put("photoUrl", photoUrl)
+                        if (!valid) {
+                            put("error", "Data akun Google (UID/Email) tidak lengkap setelah autentikasi.")
+                        }
                     }.toString()
-                    onResultJson(json)
+                    deliverResult(onResultJson, json)
                 } else {
-                    onResultJson(errorJson(cancelled = false, message = "Tipe kredensial Google tidak dikenali."))
+                    deliverResult(
+                        onResultJson,
+                        errorJson(cancelled = false, message = "Tipe kredensial Google tidak dikenali.")
+                    )
                 }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Firebase Google credential sign-in timed out", e)
+                deliverResult(
+                    onResultJson,
+                    errorJson(
+                        cancelled = false,
+                        message = "Verifikasi Akun Google ke server timeout. Periksa koneksi internet Anda lalu coba lagi."
+                    )
+                )
             } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-                onResultJson(errorJson(cancelled = true, message = "Login Google dibatalkan."))
+                val msg = e.message.orEmpty()
+                val looksLikeConfigOrPlayError =
+                    msg.contains("developer", ignoreCase = true) ||
+                        msg.contains("config", ignoreCase = true) ||
+                        msg.contains("sha", ignoreCase = true) ||
+                        msg.contains("10:", ignoreCase = true) ||
+                        msg.contains("12500", ignoreCase = true)
+                Log.w(TAG, "Google Sign-In cancelled/dismissed: $msg", e)
+                if (looksLikeConfigOrPlayError) {
+                    deliverResult(
+                        onResultJson,
+                        errorJson(
+                            cancelled = false,
+                            message = "Konfigurasi Google Sign-In bermasalah: $msg"
+                        )
+                    )
+                } else {
+                    deliverResult(
+                        onResultJson,
+                        errorJson(cancelled = true, message = "Pemilihan Akun Google dibatalkan.")
+                    )
+                }
             } catch (e: NoCredentialException) {
                 Log.w(TAG, "No Google credential available: ${e.message}", e)
-                onResultJson(
+                deliverResult(
+                    onResultJson,
                     errorJson(
                         cancelled = false,
                         message = "Tidak ada Akun Google aktif di HP ini. Tambahkan akun Google di Pengaturan HP terlebih dahulu."
                     )
                 )
+            } catch (e: GetCredentialException) {
+                Log.e(TAG, "CredentialManager error: ${e.type} - ${e.message}", e)
+                val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+                    ?: e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Gagal memilih Akun Google (${e.type})."
+                deliverResult(onResultJson, errorJson(cancelled = false, message = detail))
+            } catch (e: FirebaseAuthException) {
+                Log.e(TAG, "FirebaseAuthException during Google Sign-In: ${e.errorCode} - ${e.message}", e)
+                val friendly = when (e.errorCode) {
+                    "ERROR_OPERATION_NOT_ALLOWED" ->
+                        "Metode Login Google belum diaktifkan di Firebase Console (Authentication > Sign-in method)."
+                    "ERROR_USER_DISABLED" ->
+                        "Akun Google ini dinonaktifkan di server autentikasi."
+                    else ->
+                        e.localizedMessage ?: "Gagal autentikasi Firebase (${e.errorCode})."
+                }
+                deliverResult(onResultJson, errorJson(cancelled = false, message = friendly))
             } catch (e: Exception) {
                 Log.e(TAG, "Google Sign-In failed", e)
-                onResultJson(
+                deliverResult(
+                    onResultJson,
                     errorJson(
                         cancelled = false,
                         message = e.localizedMessage ?: "Gagal login menggunakan Akun Google."
@@ -122,6 +197,12 @@ object GoogleAuthHelper {
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun deliverResult(onResultJson: (String) -> Unit, json: String) {
+        withContext(Dispatchers.Main.immediate) {
+            onResultJson(json)
         }
     }
 

@@ -48,6 +48,20 @@ jobs:
             echo "::warning::GitHub Secret FCM_WORKER_SECRET belum diisi di Settings -> Secrets and variables -> Actions."
           fi
 
+      - name: Configure Google Services JSON
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f "app/google-services.json" ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf "%s\n" "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "app/google-services.json dipulihkan dari GitHub Secret GOOGLE_SERVICES_JSON."
+            else
+              echo "::error::File app/google-services.json tidak ditemukan di repo GitHub. Tambahkan GitHub Secret GOOGLE_SERVICES_JSON (isi file google-services.json) di Settings -> Secrets and variables -> Actions agar tidak hilang saat Push dari AI Studio, atau upload app/google-services.json ke folder app/ di GitHub."
+              exit 1
+            fi
+          fi
+
       - name: Build Debug APK
         run: |
           set -o pipefail

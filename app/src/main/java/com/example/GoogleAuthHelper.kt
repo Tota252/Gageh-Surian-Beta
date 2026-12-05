@@ -1,5 +1,6 @@
 package com.example
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.util.Log
@@ -48,9 +49,7 @@ object GoogleAuthHelper {
             return
         }
 
-        val clientId = runCatching {
-            activity.getString(R.string.default_web_client_id).trim()
-        }.getOrDefault("")
+        val clientId = resolveWebClientId(activity)
         if (clientId.isBlank()) {
             onResultJson(
                 errorJson(
@@ -216,6 +215,17 @@ object GoogleAuthHelper {
             .addOnFailureListener { err ->
                 if (cont.isActive) cont.resumeWithException(err)
             }
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun resolveWebClientId(activity: Activity): String {
+        val resId = activity.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            activity.packageName
+        )
+        if (resId == 0) return ""
+        return runCatching { activity.getString(resId).trim() }.getOrDefault("")
     }
 
     private fun errorJson(cancelled: Boolean, message: String): String =

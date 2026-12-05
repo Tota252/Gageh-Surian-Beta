@@ -311,7 +311,11 @@ object GagehNotificationEngine {
             .setContentIntent(pendingIntent)
             .setPriority(if (longRing || urgent) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .setCategory(category)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).apply {
+                if (longRing || urgent) {
+                    setFullScreenIntent(pendingIntent, true)
+                }
+            }
 
         if (longRing) {
             val stopIntent = Intent(appCtx, GagehStopRingingReceiver::class.java)

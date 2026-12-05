@@ -3,6 +3,7 @@ package com.example
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONObject
 
 data class BackgroundSession(
     val role: String = "",
@@ -85,9 +86,51 @@ object SessionPrefs {
 
     fun getSession(context: Context): BackgroundSession {
         val p = prefs(context)
+        val role = p.getString(KEY_ROLE, "") ?: ""
+        val userId = p.getString(KEY_USER_ID, "") ?: ""
+        if (role.isNotBlank() && userId.isNotBlank()) {
+            return BackgroundSession(
+                role = role,
+                userId = userId,
+                userName = p.getString(KEY_USER_NAME, "") ?: "",
+                isOnline = p.getBoolean(KEY_IS_ONLINE, false),
+                activeOrderId = p.getString(KEY_ACTIVE_ORDER_ID, "") ?: "",
+                activeOrderStatus = p.getString(KEY_ACTIVE_ORDER_STATUS, "") ?: "",
+                driverBalance = p.getLong(KEY_DRIVER_BALANCE, -1L),
+                server = (p.getString(KEY_SERVER, "27373") ?: "27373").ifBlank { "27373" }
+            )
+        }
+        val snapshot = getFullAppStateSnapshot(context)
+        if (snapshot.isNotBlank()) {
+            runCatching {
+                val json = JSONObject(snapshot)
+                val r = json.optString("role")
+                val userData = json.optJSONObject("userData")
+                val uid = userData?.optString("id") ?: ""
+                val uname = userData?.optString("name") ?: ""
+                val online = userData?.optBoolean("isOnline", false) ?: false
+                val activeId = json.optString("activeOrderId")
+                val activeData = json.optJSONObject("activeOrderData")
+                val activeStatus = activeData?.optString("status") ?: ""
+                val bal = json.optLong("driverBalance", if (r.lowercase() == "driver") (userData?.optLong("balance", 0L) ?: 0L) else -1L)
+                val srv = userData?.optString("server") ?: "27373"
+                if (r.isNotBlank() && uid.isNotBlank()) {
+                    return BackgroundSession(
+                        role = r,
+                        userId = uid,
+                        userName = uname,
+                        isOnline = online,
+                        activeOrderId = activeId,
+                        activeOrderStatus = activeStatus,
+                        driverBalance = bal,
+                        server = srv.ifBlank { "27373" }
+                    )
+                }
+            }
+        }
         return BackgroundSession(
-            role = p.getString(KEY_ROLE, "") ?: "",
-            userId = p.getString(KEY_USER_ID, "") ?: "",
+            role = role,
+            userId = userId,
             userName = p.getString(KEY_USER_NAME, "") ?: "",
             isOnline = p.getBoolean(KEY_IS_ONLINE, false),
             activeOrderId = p.getString(KEY_ACTIVE_ORDER_ID, "") ?: "",

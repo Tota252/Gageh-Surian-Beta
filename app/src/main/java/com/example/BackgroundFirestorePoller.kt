@@ -1019,10 +1019,13 @@ object BackgroundFirestorePoller {
             if (!token.isNullOrBlank()) reqBuilder.header("Authorization", "Bearer $token")
             val result = try {
                 httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.code == 401 && attempt == 0) {
+                    if ((resp.code == 401 || resp.code == 403) && attempt == 0) {
                         cachedIdToken = null
                         SessionPrefs.clearCachedAuthToken(context)
                         token = getOrFetchAnonymousToken(context, forceRefresh = true)
+                        if (token.isNullOrBlank() && !initialToken.isNullOrBlank()) {
+                            return@use "__RETRY__NO_TOKEN__"
+                        }
                         return@use "__RETRY__"
                     }
                     if (!resp.isSuccessful) return null
@@ -1030,6 +1033,10 @@ object BackgroundFirestorePoller {
                 }
             } catch (_: Exception) {
                 return null
+            }
+            if (result == "__RETRY__NO_TOKEN__") {
+                token = null
+                continue
             }
             if (result != "__RETRY__") return result
         }
@@ -1043,10 +1050,13 @@ object BackgroundFirestorePoller {
             if (!token.isNullOrBlank()) reqBuilder.header("Authorization", "Bearer $token")
             val result = try {
                 httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.code == 401 && attempt == 0) {
+                    if ((resp.code == 401 || resp.code == 403) && attempt == 0) {
                         cachedIdToken = null
                         SessionPrefs.clearCachedAuthToken(context)
                         token = getOrFetchAnonymousToken(context, forceRefresh = true)
+                        if (token.isNullOrBlank() && !initialToken.isNullOrBlank()) {
+                            return@use "__RETRY__NO_TOKEN__"
+                        }
                         return@use "__RETRY__"
                     }
                     if (!resp.isSuccessful) return null
@@ -1054,6 +1064,10 @@ object BackgroundFirestorePoller {
                 }
             } catch (_: Exception) {
                 return null
+            }
+            if (result == "__RETRY__NO_TOKEN__") {
+                token = null
+                continue
             }
             if (result != "__RETRY__") return result
         }
@@ -1067,10 +1081,13 @@ object BackgroundFirestorePoller {
             if (!token.isNullOrBlank()) reqBuilder.header("Authorization", "Bearer $token")
             val result = try {
                 httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.code == 401 && attempt == 0) {
+                    if ((resp.code == 401 || resp.code == 403) && attempt == 0) {
                         cachedIdToken = null
                         SessionPrefs.clearCachedAuthToken(context)
                         token = getOrFetchAnonymousToken(context, forceRefresh = true)
+                        if (token.isNullOrBlank() && !initialToken.isNullOrBlank()) {
+                            return@use "__RETRY__NO_TOKEN__"
+                        }
                         return@use "__RETRY__"
                     }
                     if (!resp.isSuccessful) return null
@@ -1078,6 +1095,10 @@ object BackgroundFirestorePoller {
                 }
             } catch (_: Exception) {
                 return null
+            }
+            if (result == "__RETRY__NO_TOKEN__") {
+                token = null
+                continue
             }
             if (result != "__RETRY__") return result
         }

@@ -1,11 +1,13 @@
 package com.example
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.security.MessageDigest
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -107,6 +109,7 @@ object GoogleAuthHelper {
                         put("email", email)
                         put("displayName", displayName)
                         put("photoUrl", photoUrl)
+                        put("idToken", idToken)
                         if (!valid) {
                             put("error", "Data akun Google (UID/Email) tidak lengkap setelah autentikasi.")
                         }
@@ -144,7 +147,12 @@ object GoogleAuthHelper {
                         msg.contains("12500", ignoreCase = true) ||
                         msg.contains("16:", ignoreCase = true) ||
                         msg.contains("blocked", ignoreCase = true)
-                Log.w(TAG, "Google Sign-In cancelled/dismissed: $msg", e)
+                val sha1Hint = getAppSigningSha1Short(activity)
+                val fullDetail = listOfNotNull(
+                    msg.takeIf { it.isNotBlank() },
+                    sha1Hint.takeIf { it.isNotBlank() }?.let { "SHA1: $it" }
+                ).joinToString(" | ")
+                Log.w(TAG, "Google Sign-In cancelled/dismissed: $fullDetail", e)
                 if (looksLikeConfigOrPlayError) {
                     deliverResult(
                         mySeq,
@@ -152,7 +160,7 @@ object GoogleAuthHelper {
                         errorJson(
                             cancelled = false,
                             message = "Login Google ditolak layanan Google Play: $msg",
-                            detail = msg
+                            detail = fullDetail
                         )
                     )
                 } else {
@@ -162,7 +170,7 @@ object GoogleAuthHelper {
                         errorJson(
                             cancelled = true,
                             message = "Pemilihan Akun Google dibatalkan.",
-                            detail = msg
+                            detail = fullDetail
                         )
                     )
                 }
@@ -262,15 +270,34 @@ object GoogleAuthHelper {
             }
     }
 
-    @SuppressLint("DiscouragedApi")
     private fun resolveWebClientId(activity: Activity): String {
-        val resId = activity.resources.getIdentifier(
-            "default_web_client_id",
-            "string",
-            activity.packageName
-        )
-        if (resId == 0) return ""
-        return runCatching { activity.getString(resId).trim() }.getOrDefault("")
+        return runCatching {
+            activity.getString(R.string.default_web_client_id).trim()
+        }.getOrDefault("")
+    }
+
+    private fun getAppSigningSha1Short(context: Context): String {
+        return runCatching {
+            val pm = context.packageManager
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        context.packageName,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                }
+                pkgInfo.signingInfo?.apkContentsSigners
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
+            }
+            val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return ""
+            val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+            digest.joinToString(":") { "%02X".format(it) }
+        }.getOrDefault("")
     }
 
     private fun errorJson(cancelled: Boolean, message: String, detail: String = ""): String =

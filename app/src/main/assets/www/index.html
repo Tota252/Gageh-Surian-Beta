@@ -1364,6 +1364,7 @@
             const tabReg = document.getElementById('tab-drv-register');
             const formLogin = document.getElementById('form-drv-login');
             const formReg = document.getElementById('form-drv-register');
+            if (typeof setDriverAuthNotice === 'function') setDriverAuthNotice('');
             if (tab === 'login') {
                 tabLogin.className = 'py-2 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-sm transition';
                 tabReg.className = 'py-2 rounded-lg text-xs font-bold text-slate-500 transition';
@@ -5243,6 +5244,16 @@
             box.innerText = message;
         }
 
+        function formatGoogleCancelledNotice(gRes, retryLabel) {
+            const detail = String(gRes?.detail || '').trim();
+            const isPlayAbort = /activity is cancelled/i.test(detail);
+            if (isPlayAbort) {
+                return `Pemilihan Akun Google dibatalkan (${detail}). Jika Anda SUDAH memilih akun namun langsung kembali ke sini, berarti SHA-1 APK tidak cocok dengan Firebase Console atau Google Sign-In/OAuth Consent Screen belum aktif & dipublish.`;
+            }
+            const detailNote = detail ? ` (${detail})` : '';
+            return `Pemilihan Akun Google dibatalkan${detailNote}. Silakan tekan tombol ${retryLabel} untuk memilih akun lagi.`;
+        }
+
         window.__onNativeGoogleSignInResult = function(rawJson) {
             let parsed = { ok: false, cancelled: false, error: 'Respons login Google tidak valid.' };
             try {
@@ -5429,8 +5440,26 @@
             }
         }
 
-        async function findDriverByGoogleAccount(uid, email) {
-            await withTimeoutPromise(ensureFirebaseAuth(), 3500, 'Auth timeout').catch(() => null);
+        async function syncWebFirebaseAuthWithGoogle(gRes) {
+            try {
+                if (auth && gRes?.idToken && typeof firebase !== 'undefined' && firebase.auth?.GoogleAuthProvider) {
+                    const cred = firebase.auth.GoogleAuthProvider.credential(gRes.idToken);
+                    const signed = await withTimeoutPromise(auth.signInWithCredential(cred), 4000, 'Web Google auth timeout').catch(() => null);
+                    if (signed?.user) {
+                        currentUserAuth = signed.user;
+                        return currentUserAuth;
+                    }
+                    if (auth.currentUser) {
+                        currentUserAuth = auth.currentUser;
+                        return currentUserAuth;
+                    }
+                }
+            } catch (_) {}
+            return await withTimeoutPromise(ensureFirebaseAuth(), 3500, 'Auth timeout').catch(() => null);
+        }
+
+        async function findDriverByGoogleAccount(uid, email, gRes = null) {
+            await syncWebFirebaseAuthWithGoogle(gRes);
             const cleanUid = String(uid || '').trim();
             const cleanEmail = String(email || '').trim().toLowerCase();
 
@@ -5496,8 +5525,7 @@
                         return showDialog('Gagal Memilih Akun Google', 'Tidak ada respons dari pemilih Akun Google.', 'error');
                     }
                     if (gRes.cancelled) {
-                        const detailNote = gRes.detail ? ` (${gRes.detail})` : '';
-                        setDriverAuthNotice(`Pemilihan Akun Google dibatalkan${detailNote}. Silakan tekan tombol Daftar untuk memilih akun lagi.`, 'warn');
+                        setDriverAuthNotice(formatGoogleCancelledNotice(gRes, 'Daftar'), 'warn');
                         return;
                     }
                     if (!gRes.ok) {
@@ -5505,7 +5533,7 @@
                         return showDialog('Gagal Memilih Akun Google', gRes.error || 'Tidak dapat terhubung ke Akun Google.', 'error');
                     }
                     setDriverAuthNotice(`Akun ${gRes.email} dipilih. Memeriksa data mitra di server...`, 'info');
-                    const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email);
+                    const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email, gRes);
                     if (existing) {
                         setDriverAuthNotice('');
                         await completeDriverLoginSession(existing, gRes);
@@ -5535,7 +5563,7 @@
                     if (!gRes.ok) {
                         return showDialog('Gagal Memilih Akun Google', gRes.error || 'Tidak dapat terhubung ke Akun Google.', 'error');
                     }
-                    const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email);
+                    const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email, gRes);
                     if (existing) {
                         await completeDriverLoginSession(existing, gRes);
                         return;
@@ -5565,7 +5593,7 @@
                         if (!gRes.ok) {
                             return showDialog('Akun Google Diperlukan', gRes.error || 'Pilih Akun Google untuk mendaftar sebagai Mitra Driver.', 'error');
                         }
-                        const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email);
+                        const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email, gRes);
                         if (existing) {
                             await completeDriverLoginSession(existing, gRes);
                             return;
@@ -5616,8 +5644,7 @@
                         return showDialog('Gagal Login Google', 'Tidak ada respons dari pemilih Akun Google.', 'error');
                     }
                     if (gRes.cancelled) {
-                        const detailNote = gRes.detail ? ` (${gRes.detail})` : '';
-                        setDriverAuthNotice(`Pemilihan Akun Google dibatalkan${detailNote}. Silakan tekan tombol Masuk dengan Akun Google lagi.`, 'warn');
+                        setDriverAuthNotice(formatGoogleCancelledNotice(gRes, 'Masuk dengan Akun Google'), 'warn');
                         return;
                     }
                     if (!gRes.ok) {
@@ -5626,7 +5653,7 @@
                     }
 
                     setDriverAuthNotice(`Akun ${gRes.email} dipilih. Memeriksa data mitra di server...`, 'info');
-                    const foundDriver = await findDriverByGoogleAccount(gRes.uid, gRes.email);
+                    const foundDriver = await findDriverByGoogleAccount(gRes.uid, gRes.email, gRes);
                     if (foundDriver) {
                         setDriverAuthNotice('');
                         await completeDriverLoginSession(foundDriver, gRes);
@@ -5674,7 +5701,7 @@
                         return showDialog('Sudah Terhubung ke Akun Lain', 'ID Driver ini sudah ditautkan ke Akun Google lain. Gunakan Akun Google asli yang terhubung atau hubungi Admin.', 'error');
                     }
 
-                    const alreadyBoundDriver = await findDriverByGoogleAccount(gRes.uid, gRes.email);
+                    const alreadyBoundDriver = await findDriverByGoogleAccount(gRes.uid, gRes.email, gRes);
                     if (alreadyBoundDriver && alreadyBoundDriver.id !== legacyDriver.id) {
                         return showDialog('Email Google Sudah Dipakai', `Akun Google ${gRes.email} sudah terhubung ke ID Driver ${alreadyBoundDriver.id}.`, 'error');
                     }

@@ -117,6 +117,7 @@ object FcmDiagnostics {
             put("lastFgsDetail", persisted.lastFgsDetail)
             put("batteryIgnored", GagehNotificationEngine.isIgnoringBatteryOptimizations(appCtx))
             put("exactAlarmAllowed", GagehNotificationEngine.canScheduleExactAlarms(appCtx))
+            put("fullScreenIntentAllowed", GagehNotificationEngine.canUseFullScreenIntent(appCtx))
             put("orderChannelBlocked", !GagehNotificationEngine.isChannelAudibleEnabled(appCtx, GagehNotificationEngine.CHANNEL_ORDER))
             put("deviceBrand", Build.MANUFACTURER.orEmpty())
         }.toString()
@@ -566,9 +567,19 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
             val data = remoteMessage.data
 
             val type = data["type"].orEmpty().trim()
+            val typeLower = type.lowercase()
             val trxId = data["trxId"].orEmpty().trim()
             FcmDiagnostics.lastFcmReceivedAtMs = System.currentTimeMillis()
             FcmDiagnostics.lastFcmReceivedType = type.ifBlank { "info" }
+
+            if (typeLower == "call_ended" || typeLower == "call_cancel") {
+                GagehNotificationEngine.stopRinging(appCtx)
+                if (trxId.isNotBlank()) {
+                    GagehNotificationEngine.cancel(appCtx, "fcm-call-$trxId")
+                }
+                SessionPrefs.recordFcmReceived(appCtx, FcmDiagnostics.lastFcmReceivedType, true)
+                return
+            }
 
             val title = data["title"]?.takeIf { it.isNotBlank() }
                 ?: remoteMessage.notification?.title?.takeIf { it.isNotBlank() }
@@ -578,7 +589,8 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
                 ?: remoteMessage.notification?.body?.takeIf { it.isNotBlank() }
                 ?: "Ada pembaruan baru di Gageh Surian."
 
-            if (SessionPrefs.isAppForeground &&
+            val screenOff = pm?.let { !it.isInteractive } ?: false
+            if (SessionPrefs.isAppForeground && !screenOff &&
                 !type.equals("admin", true) &&
                 !type.equals("broadcast", true) &&
                 !type.equals("test_fcm", true)
@@ -589,7 +601,6 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
 
             val nowMs = System.currentTimeMillis()
             val rawTag = data["tag"].orEmpty().trim()
-            val typeLower = type.lowercase()
             val resolvedTag = when {
                 rawTag.isNotBlank() -> rawTag
                 typeLower.contains("call") -> "fcm-call-${trxId.ifBlank { nowMs.toString() }}_$nowMs"

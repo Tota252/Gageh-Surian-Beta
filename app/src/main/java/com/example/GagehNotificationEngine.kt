@@ -128,6 +128,9 @@ object GagehNotificationEngine {
     @Volatile
     private var oneShotPlayer: MediaPlayer? = null
 
+    @Volatile
+    private var ringingWakeLock: PowerManager.WakeLock? = null
+
     private val audioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var autoStopRunnable: Runnable? = null
@@ -420,6 +423,30 @@ object GagehNotificationEngine {
             appCtx.startActivity(intent)
         }.onFailure {
             openAppSettings(appCtx)
+        }
+    }
+
+    fun canUseFullScreenIntent(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return true
+        return runCatching { nm.canUseFullScreenIntent() }.getOrDefault(true)
+    }
+
+    fun requestFullScreenIntentPermission(context: Context) {
+        val appCtx = context.applicationContext
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                    data = Uri.fromParts("package", appCtx.packageName, null)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appCtx.startActivity(intent)
+            }.onFailure {
+                openAppNotificationSettings(appCtx)
+            }
+        } else {
+            openAppNotificationSettings(appCtx)
         }
     }
 
@@ -913,6 +940,17 @@ object GagehNotificationEngine {
         autoStopRunnable?.let { mainHandler.removeCallbacks(it) }
         autoStopRunnable = null
 
+        val lockDuration = if (maxDurationMs > 0L) maxDurationMs + 4_000L else 60_000L
+        runCatching {
+            val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (ringingWakeLock == null) {
+                ringingWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gageh:ring_active_wake")?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            ringingWakeLock?.acquire(lockDuration)
+        }
+
         audioExecutor.execute {
             runCatching {
                 releaseRingPlayerInternal()
@@ -945,6 +983,9 @@ object GagehNotificationEngine {
         fallbackRingRunnable = null
         autoStopRunnable?.let { mainHandler.removeCallbacks(it) }
         autoStopRunnable = null
+        runCatching {
+            if (ringingWakeLock?.isHeld == true) ringingWakeLock?.release()
+        }
         val appCtx = context?.applicationContext
         audioExecutor.execute {
             releaseRingPlayerInternal()
@@ -1127,6 +1168,7 @@ object GagehNotificationEngine {
         try {
             val uri = Uri.parse("android.resource://${appCtx.packageName}/$rawRes")
             val player = MediaPlayer().apply {
+                setWakeMode(appCtx, PowerManager.PARTIAL_WAKE_LOCK)
                 setAudioAttributes(attrs)
                 setDataSource(appCtx, uri)
                 isLooping = looping

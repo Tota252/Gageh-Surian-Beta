@@ -418,6 +418,17 @@ class WebAppBridge(
         }
     }
 
+    @JavascriptInterface
+    fun canUseFullScreenIntent(): Boolean =
+        GagehNotificationEngine.canUseFullScreenIntent(context)
+
+    @JavascriptInterface
+    fun requestFullScreenIntentPermission() {
+        mainHandler.post {
+            GagehNotificationEngine.requestFullScreenIntentPermission(context)
+        }
+    }
+
     fun releaseAudioState() {
         GagehNotificationEngine.stopRinging(context)
         val am = audioManager ?: return

@@ -973,7 +973,8 @@ object BackgroundFirestorePoller {
                     "$callerName menelepon Anda. Ketuk untuk mengangkat panggilan.",
                     key,
                     true,
-                    payload
+                    payload,
+                    type = "call"
                 )
             }
         } else if (activeRingingCallTrxId == trxId && (status == "ended" || status == "connected")) {
@@ -1026,7 +1027,8 @@ object BackgroundFirestorePoller {
                     body,
                     key,
                     true,
-                    chatPayload
+                    chatPayload,
+                    type = "chat"
                 )
             }
         }

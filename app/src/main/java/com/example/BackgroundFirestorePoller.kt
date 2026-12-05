@@ -18,11 +18,29 @@ import java.util.concurrent.TimeUnit
 
 object BackgroundFirestorePoller {
     private const val PROJECT_ID = "gageh-surian"
-    private const val FIREBASE_API_KEY = "AIzaSyDUj0vSZPUZJ7-4RVCsWk6m-770kBd6iHc"
+    private val FIREBASE_API_KEYS = listOf(
+        "AIzaSyDUj0vSZPUZJ7-4RVCsWk6m-770kBd6iHc",
+        "AIzaSyAX6WZiQR3GRz8wE6LkmmpmUUWqQ-Dxny0"
+    )
     private const val FIRESTORE_BASE =
         "https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents"
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     private val pollMutex = Mutex()
+
+    private data class FetchDocResult(
+        val doc: JSONObject? = null,
+        val httpCode: Int = 0,
+        val error: String = ""
+    )
+
+    @Volatile
+    private var lastAuthError: String = ""
+
+    @Volatile
+    private var lastQueryError: String = ""
+
+    @Volatile
+    private var lastOrderPollNote: String = ""
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -153,11 +171,16 @@ object BackgroundFirestorePoller {
             if ((nowMs - lastPollStartMs) < 2_500L) return
             lastPollStartMs = nowMs
 
+            lastAuthError = ""
+            lastQueryError = ""
+            lastOrderPollNote = ""
+
             val token = getOrFetchAnonymousToken(appCtx)
             val shouldPollProfile = (nowMs - lastProfilePollMs) >= 20_000L
             val shouldPollAdminNotif = (nowMs - lastAdminNotifPollMs) >= 45_000L
             val shouldPollAppConfig = (nowMs - lastAppConfigPollMs) >= 300_000L
             val shouldPollTopups = (nowMs - lastDriverTopupPollMs) >= 45_000L
+            val roleLower = session.role.trim().lowercase()
 
             val otaForceRequested = coroutineScope {
                 val u1 = if (shouldPollAppConfig) {
@@ -169,8 +192,8 @@ object BackgroundFirestorePoller {
                     async(Dispatchers.IO) { pollAdminStatusNotifications(appCtx, session, token) }
                 } else null
 
-                if (session.role.trim().lowercase() == "driver") {
-                    val p1 = if (shouldPollProfile) {
+                if (roleLower == "driver") {
+                    val p1 = if (shouldPollProfile || !session.isOnline) {
                         lastProfilePollMs = nowMs
                         async(Dispatchers.IO) { pollDriverProfile(appCtx, session, token) }
                     } else null
@@ -182,7 +205,7 @@ object BackgroundFirestorePoller {
                     p1?.await()
                     p2?.await()
                     p3.await()
-                } else if (session.role.trim().lowercase() == "passenger") {
+                } else if (roleLower == "passenger") {
                     val p1 = if (shouldPollProfile) {
                         lastProfilePollMs = nowMs
                         async(Dispatchers.IO) { pollPassengerProfile(appCtx, session, token) }
@@ -211,6 +234,15 @@ object BackgroundFirestorePoller {
             }
 
             val postPollSession = SessionPrefs.getSession(appCtx)
+            val summary = buildString {
+                append(roleLower.ifBlank { "?" })
+                if (roleLower == "driver") append(if (postPollSession.isOnline) "(online)" else "(offline)")
+                if (lastOrderPollNote.isNotBlank()) append(" $lastOrderPollNote")
+                if (token.isNullOrBlank()) append(" auth=${lastAuthError.ifBlank { "none" }}")
+                if (lastQueryError.isNotBlank()) append(" err=$lastQueryError")
+            }.trim()
+            SessionPrefs.recordBgPoll(appCtx, summary)
+
             if (!SessionPrefs.isAppForeground) {
                 if (postPollSession.needsOngoingForegroundNotification && !GagehNotificationEngine.isForegroundServiceRunning()) {
                     GagehNotificationEngine.startOrSyncForegroundService(appCtx, wakeImmediately = false)
@@ -642,29 +674,34 @@ object BackgroundFirestorePoller {
         }
         var currentActiveId = session.activeOrderId
         if (currentActiveId.isNotBlank()) {
-            val activeDoc = fetchDocument(context, "orders/$currentActiveId", token)
-            val fields = activeDoc?.optJSONObject("fields")
-            if (fields != null) {
-                val st = readString(fields, "status")
-                if (st == "accepted" || st == "arrived") {
-                    SessionPrefs.updateTrackedOrder(context, currentActiveId, st)
-                } else if (st == "cancelled") {
-                    val eventKey = "drv-cancel-$currentActiveId"
-                    if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
-                        GagehNotificationEngine.notify(
-                            context,
-                            "Orderan Dibatalkan",
-                            "Pesanan aktif Anda telah dibatalkan.",
-                            eventKey,
-                            true,
-                            buildOrderJson(fields, currentActiveId)
-                        )
+            val activeRes = fetchDocumentWithStatus(context, "orders/$currentActiveId", token)
+            if (activeRes.httpCode == 404) {
+                SessionPrefs.updateTrackedOrder(context, "", "")
+                currentActiveId = ""
+            } else {
+                val fields = activeRes.doc?.optJSONObject("fields")
+                if (fields != null) {
+                    val st = readString(fields, "status")
+                    if (st == "accepted" || st == "arrived") {
+                        SessionPrefs.updateTrackedOrder(context, currentActiveId, st)
+                    } else if (st == "cancelled") {
+                        val eventKey = "drv-cancel-$currentActiveId"
+                        if (SessionPrefs.markEventSeen(context, eventKey) && !SessionPrefs.isAppForeground) {
+                            GagehNotificationEngine.notify(
+                                context,
+                                "Orderan Dibatalkan",
+                                "Pesanan aktif Anda telah dibatalkan.",
+                                eventKey,
+                                true,
+                                buildOrderJson(fields, currentActiveId)
+                            )
+                        }
+                        SessionPrefs.updateTrackedOrder(context, "", "")
+                        currentActiveId = ""
+                    } else if (st == "completed" || st == "no_driver") {
+                        SessionPrefs.updateTrackedOrder(context, "", "")
+                        currentActiveId = ""
                     }
-                    SessionPrefs.updateTrackedOrder(context, "", "")
-                    currentActiveId = ""
-                } else if (st == "completed" || st == "no_driver") {
-                    SessionPrefs.updateTrackedOrder(context, "", "")
-                    currentActiveId = ""
                 }
             }
         } else {
@@ -705,13 +742,18 @@ object BackgroundFirestorePoller {
         val refreshedSession = SessionPrefs.getSession(context)
         if (currentActiveId.isBlank() && refreshedSession.activeOrderId.isBlank()) {
             val searchingDocs = runSingleFieldQuery(context, "orders", "targetDriverId", session.userId, token, limit = 5)
-                ?: emptyList()
+            if (searchingDocs == null) {
+                lastOrderPollNote = "query_failed"
+                return
+            }
+            var searchingMatches = 0
             for (doc in searchingDocs) {
                 val fields = doc.optJSONObject("fields") ?: continue
                 val status = readString(fields, "status")
                 if (status != "searching") continue
                 val targetDriverId = readString(fields, "targetDriverId")
                 if (targetDriverId != session.userId) continue
+                searchingMatches++
 
                 val trxId = readString(fields, "trxId").ifBlank { docNameId(doc) }
                 val offerSentAt = readLong(fields, "offerSentAt", 0L)
@@ -729,10 +771,14 @@ object BackgroundFirestorePoller {
                         "Jemput: $pickup -> Tujuan: $destination. Ketuk untuk lihat & terima order!",
                         eventKey,
                         true,
-                        orderPayload
+                        orderPayload,
+                        type = "order_incoming"
                     )
                 }
             }
+            lastOrderPollNote = "searching=$searchingMatches"
+        } else {
+            lastOrderPollNote = "active=${currentActiveId.ifBlank { refreshedSession.activeOrderId }}"
         }
     }
 
@@ -754,12 +800,22 @@ object BackgroundFirestorePoller {
                     }
                 }
             }
-            if (trxId.isBlank()) return
+            if (trxId.isBlank()) {
+                lastOrderPollNote = "no_active_order"
+                return
+            }
         }
-        val doc = fetchDocument(context, "orders/$trxId", token) ?: return
+        val res = fetchDocumentWithStatus(context, "orders/$trxId", token)
+        if (res.httpCode == 404) {
+            SessionPrefs.updateTrackedOrder(context, "", "")
+            lastOrderPollNote = "active_404_cleared"
+            return
+        }
+        val doc = res.doc ?: return
         val fields = doc.optJSONObject("fields") ?: return
 
         val status = readString(fields, "status")
+        lastOrderPollNote = "pax_$trxId=$status"
         if (status.isBlank()) return
 
         if (status == "searching") {
@@ -990,29 +1046,44 @@ object BackgroundFirestorePoller {
                 }
             }
         }
-        return try {
-            val url = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$FIREBASE_API_KEY"
-            val body = """{"returnSecureToken":true}""".toRequestBody(JSON_MEDIA)
-            val req = Request.Builder().url(url).post(body).build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val json = JSONObject(resp.body?.string().orEmpty())
-                val idToken = json.optString("idToken")
-                val expiresIn = json.optString("expiresIn").toLongOrNull() ?: 3600L
-                if (idToken.isNotBlank()) {
-                    val exp = now + expiresIn * 1000L
-                    cachedIdToken = idToken
-                    tokenExpiresAtMs = exp
-                    SessionPrefs.setCachedAuthToken(context, idToken, exp)
-                    idToken
-                } else null
+        for (apiKey in FIREBASE_API_KEYS) {
+            try {
+                val url = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$apiKey"
+                val body = """{"returnSecureToken":true}""".toRequestBody(JSON_MEDIA)
+                val req = Request.Builder().url(url).post(body).build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        lastAuthError = "HTTP_${resp.code}"
+                    } else {
+                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val idToken = json.optString("idToken")
+                        val expiresIn = json.optString("expiresIn").toLongOrNull() ?: 3600L
+                        if (idToken.isNotBlank()) {
+                            val exp = now + expiresIn * 1000L
+                            cachedIdToken = idToken
+                            tokenExpiresAtMs = exp
+                            SessionPrefs.setCachedAuthToken(context, idToken, exp)
+                            lastAuthError = ""
+                            return idToken
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                lastAuthError = e.javaClass.simpleName
             }
-        } catch (_: Exception) {
-            null
         }
+        return null
     }
 
     private fun executeGet(context: Context, url: String, initialToken: String?): String? {
+        val (body, code, err) = executeGetDetailed(context, url, initialToken)
+        if (body == null && code != 404 && err.isNotBlank()) {
+            lastQueryError = err
+        }
+        return body
+    }
+
+    private fun executeGetDetailed(context: Context, url: String, initialToken: String?): Triple<String?, Int, String> {
         var token = initialToken
         for (attempt in 0..1) {
             val reqBuilder = Request.Builder().url(url).get()
@@ -1024,23 +1095,25 @@ object BackgroundFirestorePoller {
                         SessionPrefs.clearCachedAuthToken(context)
                         token = getOrFetchAnonymousToken(context, forceRefresh = true)
                         if (token.isNullOrBlank() && !initialToken.isNullOrBlank()) {
-                            return@use "__RETRY__NO_TOKEN__"
+                            return@use Triple("__RETRY__NO_TOKEN__", resp.code, "")
                         }
-                        return@use "__RETRY__"
+                        return@use Triple("__RETRY__", resp.code, "")
                     }
-                    if (!resp.isSuccessful) return null
-                    resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        return Triple(null, resp.code, "GET_HTTP_${resp.code}")
+                    }
+                    Triple(resp.body?.string().orEmpty(), resp.code, "")
                 }
-            } catch (_: Exception) {
-                return null
+            } catch (e: Exception) {
+                return Triple(null, -1, "GET_${e.javaClass.simpleName}")
             }
-            if (result == "__RETRY__NO_TOKEN__") {
+            if (result.first == "__RETRY__NO_TOKEN__") {
                 token = null
                 continue
             }
-            if (result != "__RETRY__") return result
+            if (result.first != "__RETRY__") return result
         }
-        return null
+        return Triple(null, 0, "GET_RETRY_EXHAUSTED")
     }
 
     private fun executePatch(context: Context, url: String, jsonBody: String, initialToken: String?): String? {
@@ -1059,10 +1132,14 @@ object BackgroundFirestorePoller {
                         }
                         return@use "__RETRY__"
                     }
-                    if (!resp.isSuccessful) return null
+                    if (!resp.isSuccessful) {
+                        lastQueryError = "PATCH_HTTP_${resp.code}"
+                        return null
+                    }
                     resp.body?.string().orEmpty()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                lastQueryError = "PATCH_${e.javaClass.simpleName}"
                 return null
             }
             if (result == "__RETRY__NO_TOKEN__") {
@@ -1090,10 +1167,14 @@ object BackgroundFirestorePoller {
                         }
                         return@use "__RETRY__"
                     }
-                    if (!resp.isSuccessful) return null
+                    if (!resp.isSuccessful) {
+                        lastQueryError = "POST_HTTP_${resp.code}"
+                        return null
+                    }
                     resp.body?.string().orEmpty()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                lastQueryError = "POST_${e.javaClass.simpleName}"
                 return null
             }
             if (result == "__RETRY__NO_TOKEN__") {
@@ -1105,9 +1186,19 @@ object BackgroundFirestorePoller {
         return null
     }
 
-    private fun fetchDocument(context: Context, relativePath: String, token: String?): JSONObject? {
-        val raw = executeGet(context, "$FIRESTORE_BASE/$relativePath", token) ?: return null
-        return runCatching { JSONObject(raw) }.getOrNull()
+    private fun fetchDocument(context: Context, relativePath: String, token: String?): JSONObject? =
+        fetchDocumentWithStatus(context, relativePath, token).doc
+
+    private fun fetchDocumentWithStatus(context: Context, relativePath: String, token: String?): FetchDocResult {
+        val (raw, code, err) = executeGetDetailed(context, "$FIRESTORE_BASE/$relativePath", token)
+        if (raw == null) {
+            if (code != 404 && err.isNotBlank()) {
+                lastQueryError = err
+            }
+            return FetchDocResult(doc = null, httpCode = code, error = err)
+        }
+        val parsed = runCatching { JSONObject(raw) }.getOrNull()
+        return FetchDocResult(doc = parsed, httpCode = code, error = "")
     }
 
     private fun listSubcollection(

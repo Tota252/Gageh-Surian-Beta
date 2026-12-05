@@ -67,7 +67,26 @@ object FcmDiagnostics {
         val appCtx = context.applicationContext
         val token = FcmTokenManager.getCachedToken(appCtx)
         val session = SessionPrefs.getSession(appCtx)
+        val persisted = SessionPrefs.getPersistedDiagnostics(appCtx)
         val (gmsCode, gmsLabel) = checkGmsStatus(appCtx)
+        val resolvedFcmAt = maxOf(lastFcmReceivedAtMs, persisted.lastFcmRecvAtMs)
+        val resolvedFcmType = if (lastFcmReceivedAtMs >= persisted.lastFcmRecvAtMs) {
+            lastFcmReceivedType.ifBlank { persisted.lastFcmRecvType }
+        } else {
+            persisted.lastFcmRecvType
+        }
+        val resolvedWorkerCode = if (lastWorkerHttpCode != 0) lastWorkerHttpCode else persisted.lastWorkerCode
+        val resolvedWorkerDetail = if (lastWorkerDetail != "Belum ada request" && lastWorkerDetail.isNotBlank()) {
+            lastWorkerDetail
+        } else {
+            persisted.lastWorkerDetail.ifBlank { lastWorkerDetail }
+        }
+        val resolvedTokenSync = if (lastTokenSyncStatus != "Belum disinkronkan" && lastTokenSyncStatus.isNotBlank()) {
+            lastTokenSyncStatus
+        } else {
+            persisted.lastTokenSyncStatus.ifBlank { lastTokenSyncStatus }
+        }
+        val resolvedTokenErr = lastTokenError.ifBlank { persisted.lastTokenError }
         return JSONObject().apply {
             put("hasToken", token.isNotBlank())
             put("tokenPreview", if (token.length > 16) "${token.take(12)}...${token.takeLast(6)}" else token)
@@ -76,16 +95,30 @@ object FcmDiagnostics {
             put("gmsCode", gmsCode)
             put("gmsStatusText", gmsLabel)
             put("isEmulator", isLikelyEmulator())
-            put("lastTokenError", lastTokenError)
-            put("lastTokenSyncStatus", lastTokenSyncStatus)
-            put("lastWorkerHttpCode", lastWorkerHttpCode)
-            put("lastWorkerDetail", lastWorkerDetail)
-            put("lastFcmReceivedAtMs", lastFcmReceivedAtMs)
-            put("lastFcmReceivedType", lastFcmReceivedType)
+            put("lastTokenError", resolvedTokenErr)
+            put("lastTokenSyncStatus", resolvedTokenSync)
+            put("lastWorkerHttpCode", resolvedWorkerCode)
+            put("lastWorkerDetail", resolvedWorkerDetail)
+            put("lastFcmReceivedAtMs", resolvedFcmAt)
+            put("lastFcmReceivedType", resolvedFcmType)
+            put("lastFcmNotifyOk", persisted.lastFcmNotifyOk)
             put("loggedInRole", session.role)
             put("loggedInUserId", session.userId)
+            put("isDriverOnline", session.isOnline)
+            put("activeOrderId", session.activeOrderId)
+            put("needsBgService", session.needsOngoingForegroundNotification)
+            put("fgsRunning", GagehNotificationEngine.isForegroundServiceRunning())
+            put("lastBgWakeAtMs", persisted.lastBgWakeAtMs)
+            put("lastBgWakeSource", persisted.lastBgWakeSource)
+            put("lastBgPollAtMs", persisted.lastBgPollAtMs)
+            put("lastBgPollResult", persisted.lastBgPollResult)
+            put("lastFgsAtMs", persisted.lastFgsAtMs)
+            put("lastFgsOk", persisted.lastFgsOk)
+            put("lastFgsDetail", persisted.lastFgsDetail)
             put("batteryIgnored", GagehNotificationEngine.isIgnoringBatteryOptimizations(appCtx))
             put("exactAlarmAllowed", GagehNotificationEngine.canScheduleExactAlarms(appCtx))
+            put("orderChannelBlocked", !GagehNotificationEngine.isChannelAudibleEnabled(appCtx, GagehNotificationEngine.CHANNEL_ORDER))
+            put("deviceBrand", Build.MANUFACTURER.orEmpty())
         }.toString()
     }
 }
@@ -121,15 +154,19 @@ object FcmWorkerClient {
         body: String,
         type: String,
         trxId: String = "",
-        tag: String = ""
+        tag: String = "",
+        context: Context? = null
     ) {
+        val appCtx = context?.applicationContext
         val cleanToken = targetToken.trim()
         if (cleanToken.isBlank()) {
             FcmDiagnostics.lastWorkerDetail = "Token tujuan kosong"
+            appCtx?.let { SessionPrefs.recordWorkerPush(it, 0, FcmDiagnostics.lastWorkerDetail) }
             return
         }
         if (!isSecretConfigured()) {
             FcmDiagnostics.lastWorkerDetail = "FCM_WORKER_SECRET belum diisi di Secrets AI Studio"
+            appCtx?.let { SessionPrefs.recordWorkerPush(it, 0, FcmDiagnostics.lastWorkerDetail) }
             return
         }
 
@@ -159,6 +196,9 @@ object FcmWorkerClient {
                     } else {
                         "HTTP ${resp.code}: ${respText.take(180)}"
                     }
+                    appCtx?.let {
+                        SessionPrefs.recordWorkerPush(it, resp.code, FcmDiagnostics.lastWorkerDetail)
+                    }
                     if (!resp.isSuccessful) {
                         Log.w(TAG, "Worker push HTTP ${resp.code}: $respText")
                     }
@@ -166,6 +206,9 @@ object FcmWorkerClient {
             }.onFailure { err ->
                 FcmDiagnostics.lastWorkerHttpCode = -1
                 FcmDiagnostics.lastWorkerDetail = "Gagal koneksi Worker: ${err.message ?: "unknown"}"
+                appCtx?.let {
+                    SessionPrefs.recordWorkerPush(it, -1, FcmDiagnostics.lastWorkerDetail)
+                }
                 Log.w(TAG, "Worker push failed: ${err.message}")
             }
         }
@@ -175,8 +218,10 @@ object FcmWorkerClient {
         topic: String,
         title: String,
         body: String,
-        type: String = "broadcast"
+        type: String = "broadcast",
+        context: Context? = null
     ) {
+        val appCtx = context?.applicationContext
         val cleanTopic = topic.trim()
         if (cleanTopic.isBlank() || !isSecretConfigured()) return
 
@@ -204,10 +249,16 @@ object FcmWorkerClient {
                     } else {
                         "Topic HTTP ${resp.code}: ${respText.take(180)}"
                     }
+                    appCtx?.let {
+                        SessionPrefs.recordWorkerPush(it, resp.code, FcmDiagnostics.lastWorkerDetail)
+                    }
                 }
             }.onFailure { err ->
                 FcmDiagnostics.lastWorkerHttpCode = -1
                 FcmDiagnostics.lastWorkerDetail = "Gagal koneksi Topic Worker: ${err.message ?: "unknown"}"
+                appCtx?.let {
+                    SessionPrefs.recordWorkerPush(it, -1, FcmDiagnostics.lastWorkerDetail)
+                }
             }
         }
     }
@@ -352,7 +403,8 @@ object FcmTokenManager {
                 targetToken = cached,
                 title = "Tes Push FCM Berhasil!",
                 body = "Jalur Cloudflare Worker -> Google FCM -> HP ini aktif 100%.",
-                type = "test_fcm"
+                type = "test_fcm",
+                context = appCtx
             )
             return true
         }
@@ -381,7 +433,8 @@ object FcmTokenManager {
                             targetToken = clean,
                             title = "Tes Push FCM Berhasil!",
                             body = "Jalur Cloudflare Worker -> Google FCM -> HP ini aktif 100%.",
-                            type = "test_fcm"
+                            type = "test_fcm",
+                            context = appCtx
                         )
                     } else {
                         FcmDiagnostics.lastTokenError = "Token FCM kosong"
@@ -412,6 +465,7 @@ object FcmTokenManager {
         val session = SessionPrefs.getSession(appCtx)
         if (!session.isLoggedIn) {
             FcmDiagnostics.lastTokenSyncStatus = "Menunggu login"
+            SessionPrefs.recordTokenSync(appCtx, FcmDiagnostics.lastTokenSyncStatus)
             return
         }
 
@@ -420,6 +474,7 @@ object FcmTokenManager {
         val alreadySynced = prefs(appCtx).getString(KEY_SYNCED_SIGNATURE, "").orEmpty() == signature
         if (!forceSync && alreadySynced) {
             FcmDiagnostics.lastTokenSyncStatus = "Tersinkron (cache)"
+            SessionPrefs.recordTokenSync(appCtx, FcmDiagnostics.lastTokenSyncStatus, "")
             return
         }
 
@@ -437,6 +492,7 @@ object FcmTokenManager {
                 )
             }.getOrElse { false to (it.message ?: "error") }
             FcmDiagnostics.lastTokenSyncStatus = if (ok) "Tersinkron ($detail)" else "Gagal ($detail)"
+            SessionPrefs.recordTokenSync(appCtx, FcmDiagnostics.lastTokenSyncStatus, if (ok) "" else detail)
             if (ok) {
                 prefs(appCtx).edit().putString(KEY_SYNCED_SIGNATURE, signature).apply()
             }
@@ -527,6 +583,7 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
                 !type.equals("broadcast", true) &&
                 !type.equals("test_fcm", true)
             ) {
+                SessionPrefs.recordFcmReceived(appCtx, FcmDiagnostics.lastFcmReceivedType, true)
                 return
             }
 
@@ -557,7 +614,7 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
                 }.toString()
             }.getOrDefault("")
 
-            GagehNotificationEngine.notify(
+            val notifyOk = GagehNotificationEngine.notify(
                 context = appCtx,
                 title = title,
                 body = body,
@@ -566,6 +623,13 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
                 payloadJson = payloadJson,
                 type = type
             )
+            SessionPrefs.recordFcmReceived(appCtx, FcmDiagnostics.lastFcmReceivedType, notifyOk)
+            if (!SessionPrefs.isAppForeground &&
+                SessionPrefs.getSession(appCtx).needsOngoingForegroundNotification &&
+                !GagehNotificationEngine.isForegroundServiceRunning()
+            ) {
+                runCatching { GagehNotificationEngine.startOrSyncForegroundService(appCtx, wakeImmediately = true) }
+            }
         } finally {
             runCatching {
                 if (wakeLock?.isHeld == true) wakeLock.release()

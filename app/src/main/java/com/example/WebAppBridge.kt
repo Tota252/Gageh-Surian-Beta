@@ -160,7 +160,8 @@ class WebAppBridge(
             title = title,
             body = body,
             type = type,
-            trxId = trxId.trim()
+            trxId = trxId.trim(),
+            context = context.applicationContext
         )
         return true
     }
@@ -194,6 +195,9 @@ class WebAppBridge(
         )
         SessionPrefs.saveSession(context, session)
         FcmTokenManager.fetchAndCacheToken(context.applicationContext, forceSync = false)
+        if (session.isLoggedIn) {
+            FcmTokenManager.syncTokenToFirestoreIfNeeded(context.applicationContext, forceSync = false)
+        }
         mainHandler.post {
             val appCtx = context.applicationContext
             if (session.isLoggedIn) {
@@ -227,6 +231,7 @@ class WebAppBridge(
             s.driverBalance
         }
         return JSONObject().apply {
+            put("loggedIn", s.isLoggedIn)
             put("role", s.role)
             put("userId", s.userId)
             put("userName", s.userName)
@@ -403,6 +408,13 @@ class WebAppBridge(
     fun openAppNotificationSettings() {
         mainHandler.post {
             GagehNotificationEngine.openAppNotificationSettings(context)
+        }
+    }
+
+    @JavascriptInterface
+    fun openOemAutostartSettings() {
+        mainHandler.post {
+            GagehNotificationEngine.openOemAutostartOrAppSettings(context)
         }
     }
 

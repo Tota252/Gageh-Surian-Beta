@@ -120,6 +120,9 @@ object GagehNotificationEngine {
     private var lastSystemNotifSoundMs: Long = 0L
 
     @Volatile
+    private var lastSwipeOrKillMs: Long = 0L
+
+    @Volatile
     private var ringPlayer: MediaPlayer? = null
 
     @Volatile
@@ -486,6 +489,40 @@ object GagehNotificationEngine {
         runCatching { appCtx.startActivity(intent) }
     }
 
+    fun isChannelAudibleEnabled(context: Context, channelId: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val manager = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return true
+        val channel = runCatching { manager.getNotificationChannel(channelId) }.getOrNull() ?: return true
+        return channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun openOemAutostartOrAppSettings(context: Context) {
+        val appCtx = context.applicationContext
+        val pm = appCtx.packageManager
+        val candidates = listOf(
+            Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+            Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
+            Intent().setComponent(ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity")),
+            Intent().setComponent(ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")),
+            Intent().setComponent(ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")),
+            Intent().setComponent(ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")),
+            Intent().setComponent(ComponentName("com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity")),
+            Intent().setComponent(ComponentName("com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity")),
+            Intent().setComponent(ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.entry.FunctionActivity")),
+            Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"))
+        )
+        for (candidate in candidates) {
+            candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val resolvable = runCatching { pm.resolveActivity(candidate, PackageManager.MATCH_DEFAULT_ONLY) != null }.getOrDefault(false)
+            if (resolvable) {
+                val launched = runCatching { appCtx.startActivity(candidate) }.isSuccess
+                if (launched) return
+            }
+        }
+        openAppSettings(appCtx)
+    }
+
     // ------------------------------------------------------------------------
     // 4. LIFECYCLE & KETAHANAN BACKGROUND (FOREGROUND SERVICE + ALARM + JOB)
     // ------------------------------------------------------------------------
@@ -503,6 +540,7 @@ object GagehNotificationEngine {
 
     fun onAppForegrounded(context: Context) {
         val appCtx = context.applicationContext
+        lastSwipeOrKillMs = 0L
         stopInProcessMonitor()
         cancelAlarmOnly(appCtx)
         val session = SessionPrefs.getSession(appCtx)
@@ -539,18 +577,24 @@ object GagehNotificationEngine {
             GagehNotificationService.stop(appCtx)
             startInProcessMonitor(appCtx)
         }
-        scheduleNextAlarm(appCtx, session)
-        scheduleFastJobCheck(appCtx, session)
+        val recentSwipe = (System.currentTimeMillis() - lastSwipeOrKillMs) < 12_000L
+        scheduleNextAlarm(appCtx, session, delayOverrideMs = if (recentSwipe) 2_000L else null)
+        scheduleFastJobCheck(appCtx, session, forceImmediate = recentSwipe)
         ensurePeriodicBackupOnly(appCtx)
     }
 
     fun onAppSwipedFromRecents(context: Context) {
         val appCtx = context.applicationContext
+        lastSwipeOrKillMs = System.currentTimeMillis()
         val session = SessionPrefs.getSession(appCtx)
         if (!session.isLoggedIn) {
             cancelAllBackground(appCtx)
             return
         }
+        SessionPrefs.recordBgWake(
+            appCtx,
+            "SwipedFromRecents(role=${session.role},online=${session.isOnline},order=${session.activeOrderId.take(6)})"
+        )
         stopInProcessMonitor()
         if (session.needsOngoingForegroundNotification) {
             runCatching { GagehNotificationService.startOrSync(appCtx, wakeImmediately = true) }
@@ -568,6 +612,8 @@ object GagehNotificationEngine {
     ) {
         if (!session.needsOngoingForegroundNotification) return
         val appCtx = context.applicationContext
+        lastSwipeOrKillMs = System.currentTimeMillis()
+        SessionPrefs.recordBgWake(appCtx, "ServiceKilledUnexpectedly")
         runCatching {
             val reviveIntent = Intent(appCtx, GagehBackgroundPollReceiver::class.java).apply {
                 action = ACTION_REVIVE_MONITOR
@@ -596,8 +642,9 @@ object GagehNotificationEngine {
         }
         ensurePeriodicBackupOnly(appCtx)
         if (!SessionPrefs.isAppForeground) {
-            scheduleNextAlarm(appCtx, session)
-            scheduleFastJobCheck(appCtx, session)
+            val recentSwipe = (System.currentTimeMillis() - lastSwipeOrKillMs) < 12_000L
+            scheduleNextAlarm(appCtx, session, delayOverrideMs = if (recentSwipe) 2_000L else null)
+            scheduleFastJobCheck(appCtx, session, forceImmediate = recentSwipe)
             if (!session.needsOngoingForegroundNotification || !fgsStarted) {
                 startInProcessMonitor(appCtx)
             } else {
@@ -1200,6 +1247,11 @@ class GagehNotificationService : Service() {
             val session = SessionPrefs.getSession(appCtx)
             if (!session.needsOngoingForegroundNotification) {
                 stop(appCtx)
+                SessionPrefs.recordFgsStatus(
+                    appCtx,
+                    false,
+                    "Tidak perlu FGS (role=${session.role}, online=${session.isOnline})"
+                )
                 return false
             }
             val action = if (wakeImmediately) {
@@ -1210,10 +1262,18 @@ class GagehNotificationService : Service() {
             if (wakeImmediately) {
                 wakeSignal?.complete(Unit)
             }
-            return runCatching {
+            return try {
                 ContextCompat.startForegroundService(appCtx, createStartIntent(appCtx, action))
+                SessionPrefs.recordFgsStatus(appCtx, true, "FGS Aktif ($action)")
                 true
-            }.getOrDefault(false)
+            } catch (err: Throwable) {
+                SessionPrefs.recordFgsStatus(
+                    appCtx,
+                    false,
+                    "Gagal FGS: ${err.javaClass.simpleName}: ${err.message ?: "blocked"}"
+                )
+                false
+            }
         }
 
         fun stop(context: Context) {
@@ -1489,21 +1549,25 @@ class GagehBackgroundPollJobService : JobService() {
             return false
         }
 
+        if (!SessionPrefs.isAppForeground) {
+            SessionPrefs.recordBgWake(appCtx, "JobService(id=${params?.jobId ?: 0})")
+        }
+
         activeTask?.cancel()
         activeTask = jobScope.launch {
             try {
                 if (!SessionPrefs.isAppForeground) {
                     if (session.needsOngoingForegroundNotification) {
-                        val fgsHealthyBefore = GagehNotificationService.isHealthy()
-                        val fgsStarted = runCatching {
+                        runCatching {
                             GagehNotificationService.startOrSync(appCtx, wakeImmediately = true)
-                        }.getOrDefault(false)
-                        if (!fgsHealthyBefore || !fgsStarted) {
-                            runCatching { BackgroundFirestorePoller.pollOnce(appCtx) }
                         }
                     } else {
                         GagehNotificationService.stop(appCtx)
-                        runCatching { BackgroundFirestorePoller.pollOnce(appCtx) }
+                    }
+                    runCatching {
+                        withTimeoutOrNull(8_500L) {
+                            BackgroundFirestorePoller.pollOnce(appCtx)
+                        }
                     }
                 }
             } finally {
@@ -1565,6 +1629,8 @@ class GagehBackgroundPollReceiver : BroadcastReceiver() {
             return
         }
 
+        SessionPrefs.recordBgWake(appCtx, intent?.action?.substringAfterLast('.') ?: "AlarmReceiver")
+
         val pendingResult = goAsync()
         val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val wakeLock = runCatching {
@@ -1577,20 +1643,14 @@ class GagehBackgroundPollReceiver : BroadcastReceiver() {
         receiverScope.launch {
             try {
                 if (session.needsOngoingForegroundNotification) {
-                    val fgsHealthyBefore = GagehNotificationService.isHealthy()
-                    val fgsStarted = runCatching {
+                    runCatching {
                         GagehNotificationService.startOrSync(appCtx, wakeImmediately = true)
-                    }.getOrDefault(false)
-                    if (!fgsHealthyBefore || !fgsStarted || intent?.action == GagehNotificationEngine.ACTION_REVIVE_MONITOR) {
-                        withTimeoutOrNull(8_500L) {
-                            BackgroundFirestorePoller.pollOnce(appCtx)
-                        }
                     }
                 } else {
                     GagehNotificationService.stop(appCtx)
-                    withTimeoutOrNull(8_500L) {
-                        BackgroundFirestorePoller.pollOnce(appCtx)
-                    }
+                }
+                withTimeoutOrNull(8_500L) {
+                    BackgroundFirestorePoller.pollOnce(appCtx)
                 }
             } catch (_: Throwable) {
             } finally {

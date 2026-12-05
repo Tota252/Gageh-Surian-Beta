@@ -1742,12 +1742,48 @@
                             const batteryText = batteryIgnored ? 'Tidak dibatasi (Optimal)' : 'DIBATASI (wajib setel Tidak Dibatasi!)';
                             const alarmText = exactAlarmOk ? 'Aktif' : 'BELUM AKTIF (izinkan Alarm & pengingat)';
                             const fcmCoreOk = !!(diag.hasToken && diag.secretConfigured && Number(diag.lastWorkerHttpCode) >= 200 && Number(diag.lastWorkerHttpCode) < 300 && fcmReceivedNew);
-                            const allOk = fcmCoreOk && batteryIgnored && exactAlarmOk;
+                            const channelBlocked = !!diag.orderChannelBlocked;
+                            const allOk = fcmCoreOk && batteryIgnored && exactAlarmOk && !channelBlocked;
+
+                            const fmtTime = (ms) => {
+                                const n = Number(ms || 0);
+                                if (!n) return 'Belum pernah';
+                                try {
+                                    return new Date(n).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                                } catch (_) { return String(n); }
+                            };
+                            const bgWakeText = Number(diag.lastBgWakeAtMs || 0) > 0
+                                ? `${diag.lastBgWakeSource || 'Wake'} (${fmtTime(diag.lastBgWakeAtMs)})`
+                                : 'Belum tercatat (normal jika belum pernah tutup app)';
+                            const bgPollText = Number(diag.lastBgPollAtMs || 0) > 0
+                                ? `${diag.lastBgPollResult || 'OK'} (${fmtTime(diag.lastBgPollAtMs)})`
+                                : 'Belum berjalan';
+                            const fgsText = diag.fgsRunning
+                                ? 'Aktif'
+                                : (diag.lastFgsDetail ? `${diag.lastFgsDetail}` : (diag.needsBgService ? 'Belum berjalan' : 'Standby (driver offline/no order)'));
+                            const sessionRole = diag.loggedInRole
+                                ? `${diag.loggedInRole}${diag.loggedInRole === 'driver' ? (diag.isDriverOnline ? ' • ONLINE' : ' • OFFLINE') : ''}`
+                                : 'Belum login';
+                            const orderChText = channelBlocked ? 'DIBISUKAN/DIBLOKIR (cek Setelan Notifikasi!)' : 'Aktif & Bersuara';
+                            const brandLower = String(diag.deviceBrand || '').toLowerCase();
+                            const aggressiveOem = /xiaomi|redmi|poco|oppo|realme|vivo|iqoo|infinix|tecno|itel|huawei|honor/.test(brandLower);
                             const extraHint = (!diag.hasToken && (gmsUnavailable || diag.isEmulator))
-                                ? '\n\nCatatan: Emulator tanpa Google Play Services (seperti emulator preview browser) memang tidak bisa menerbitkan token FCM Google. Uji Push FCM di HP Android asli yang memiliki Google Play Store.'
-                                : (!batteryIgnored ? '\n\nTips tutup Recent Apps: Setel Baterai aplikasi ke "Tidak dibatasi" & aktifkan Mulai Otomatis (Autostart) di Pengaturan HP.' : '');
-                            const diagMessage = `1. Notifikasi Lokal: Aktif\n2. Token FCM HP: ${tokenOk}\n3. Secret APK: ${secretOk}\n4. Sinkron Firestore: ${diag.lastTokenSyncStatus || '-'}\n5. Cloudflare Worker: ${workerStatus}\n6. Sinyal Push FCM: ${fcmRecv}\n7. Baterai Latar Belakang: ${batteryText}\n8. Izin Alarm Akurat: ${alarmText}${extraHint}`;
-                            if (fcmCoreOk && !batteryIgnored && typeof window.AndroidBridge.requestIgnoreBatteryOptimization === 'function') {
+                                ? '\n\nCatatan: Emulator tanpa Google Play Services tidak bisa menerbitkan token FCM Google. Uji Push FCM di HP Android asli.'
+                                : (!batteryIgnored || channelBlocked
+                                    ? '\n\nWajib untuk Recent Apps: Setel Baterai "Tidak dibatasi", pastikan Channel Order Masuk bersuara, lalu aktifkan Mulai Otomatis (Autostart).'
+                                    : (aggressiveOem ? `\n\nKhusus HP ${diag.deviceBrand}: Pastikan "Mulai Otomatis / Autostart" aktif dan kunci aplikasi (ikon gembok) di Recent Apps agar tidak dimatikan sistem.` : ''));
+
+                            const diagMessage = `1. Notifikasi Lokal: Aktif\n2. Sesi Latar Belakang: ${sessionRole}\n3. Token FCM HP: ${tokenOk}\n4. Secret APK: ${secretOk}\n5. Sinkron Firestore: ${diag.lastTokenSyncStatus || '-'}\n6. Cloudflare Worker: ${workerStatus}\n7. Sinyal Push FCM: ${fcmRecv}\n8. Channel Order Masuk: ${orderChText}\n9. Baterai Latar Belakang: ${batteryText}\n10. Izin Alarm Akurat: ${alarmText}\n11. Layanan Jaga (FGS): ${fgsText}\n12. Bangun Background: ${bgWakeText}\n13. Cek Server Background: ${bgPollText}${extraHint}`;
+
+                            if (channelBlocked && typeof window.AndroidBridge.openAppNotificationSettings === 'function') {
+                                showDialog(
+                                    'Channel Order Masuk Dibisukan!',
+                                    diagMessage,
+                                    'confirm',
+                                    () => window.AndroidBridge.openAppNotificationSettings(),
+                                    'Buka Setelan Notifikasi'
+                                );
+                            } else if (fcmCoreOk && !batteryIgnored && typeof window.AndroidBridge.requestIgnoreBatteryOptimization === 'function') {
                                 showDialog(
                                     'Perlu Atur Baterai (Agar Tembus Recent Apps)',
                                     diagMessage,
@@ -1762,6 +1798,14 @@
                                     'confirm',
                                     () => window.AndroidBridge.requestExactBackgroundAlarmPermission(),
                                     'Izinkan Alarm'
+                                );
+                            } else if (allOk && aggressiveOem && typeof window.AndroidBridge.openOemAutostartSettings === 'function') {
+                                showDialog(
+                                    'Hasil Tes FCM & Background (SUKSES)',
+                                    diagMessage,
+                                    'confirm',
+                                    () => window.AndroidBridge.openOemAutostartSettings(),
+                                    'Cek Autostart HP'
                                 );
                             } else {
                                 showDialog(
@@ -4659,7 +4703,9 @@
                     document.getElementById('pax-searching-box').classList.remove('hidden');
                     document.getElementById('pax-search-detail').innerText = `Menghubungi driver terdekat #1 (${availableDrivers[0].name}) di Server ${paxServer} • 20 detik...`;
                     listenPassengerOrders();
-                    const firstDriverToken = availableDrivers[0].fcmToken || candidateDriverTokens[candidateDriverIds[0]] || '';
+                    const firstDriverToken = availableDrivers[0].fcmToken
+                        || candidateDriverTokens[candidateDriverIds[0]]
+                        || await resolvePartnerFcmToken({ targetDriverId: candidateDriverIds[0], driverId: null }, 'driver');
                     if (firstDriverToken) {
                         sendNativeFcmPush(
                             firstDriverToken,

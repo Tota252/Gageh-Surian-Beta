@@ -34,9 +34,28 @@ data class BackgroundSession(
         }
 }
 
+data class PersistedDiagnostics(
+    val lastBgWakeAtMs: Long = 0L,
+    val lastBgWakeSource: String = "",
+    val lastBgPollAtMs: Long = 0L,
+    val lastBgPollResult: String = "",
+    val lastFgsAtMs: Long = 0L,
+    val lastFgsOk: Boolean = false,
+    val lastFgsDetail: String = "",
+    val lastFcmRecvAtMs: Long = 0L,
+    val lastFcmRecvType: String = "",
+    val lastFcmNotifyOk: Boolean = false,
+    val lastWorkerAtMs: Long = 0L,
+    val lastWorkerCode: Int = 0,
+    val lastWorkerDetail: String = "",
+    val lastTokenSyncStatus: String = "",
+    val lastTokenError: String = ""
+)
+
 object SessionPrefs {
     private const val PREF_NAME = "gageh_bg_session"
     private const val LEDGER_PREF_NAME = "gageh_persistent_ledger"
+    private const val DIAG_PREF_NAME = "gageh_bg_diagnostics"
     private const val KEY_ROLE = "role"
     private const val KEY_USER_ID = "user_id"
     private const val KEY_USER_NAME = "user_name"
@@ -54,6 +73,22 @@ object SessionPrefs {
     private const val KEY_ID_TOKEN_EXPIRES = "cached_id_token_expires"
     private const val MAX_SEEN_KEYS = 400
 
+    private const val KEY_DIAG_BG_WAKE_AT = "diag_bg_wake_at"
+    private const val KEY_DIAG_BG_WAKE_SRC = "diag_bg_wake_src"
+    private const val KEY_DIAG_BG_POLL_AT = "diag_bg_poll_at"
+    private const val KEY_DIAG_BG_POLL_RES = "diag_bg_poll_res"
+    private const val KEY_DIAG_FGS_AT = "diag_fgs_at"
+    private const val KEY_DIAG_FGS_OK = "diag_fgs_ok"
+    private const val KEY_DIAG_FGS_DETAIL = "diag_fgs_detail"
+    private const val KEY_DIAG_FCM_RECV_AT = "diag_fcm_recv_at"
+    private const val KEY_DIAG_FCM_RECV_TYPE = "diag_fcm_recv_type"
+    private const val KEY_DIAG_FCM_NOTIFY_OK = "diag_fcm_notify_ok"
+    private const val KEY_DIAG_WORKER_AT = "diag_worker_at"
+    private const val KEY_DIAG_WORKER_CODE = "diag_worker_code"
+    private const val KEY_DIAG_WORKER_DETAIL = "diag_worker_detail"
+    private const val KEY_DIAG_TOKEN_SYNC = "diag_token_sync"
+    private const val KEY_DIAG_TOKEN_ERR = "diag_token_err"
+
     @Volatile
     var isAppForeground: Boolean = false
 
@@ -62,6 +97,9 @@ object SessionPrefs {
 
     private fun ledgerPrefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(LEDGER_PREF_NAME, Context.MODE_PRIVATE)
+
+    private fun diagPrefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(DIAG_PREF_NAME, Context.MODE_PRIVATE)
 
     @SuppressLint("ApplySharedPref")
     fun saveSession(context: Context, session: BackgroundSession) {
@@ -264,5 +302,91 @@ object SessionPrefs {
         }
         val serialized = map.entries.joinToString(";") { "${it.key}=${it.value}" }
         p.edit().putString(KEY_TOPUP_STATUSES, serialized).apply()
+    }
+
+    @SuppressLint("ApplySharedPref")
+    fun recordBgWake(context: Context, source: String) {
+        runCatching {
+            diagPrefs(context).edit()
+                .putLong(KEY_DIAG_BG_WAKE_AT, System.currentTimeMillis())
+                .putString(KEY_DIAG_BG_WAKE_SRC, source.take(80))
+                .commit()
+        }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    fun recordBgPoll(context: Context, result: String) {
+        runCatching {
+            diagPrefs(context).edit()
+                .putLong(KEY_DIAG_BG_POLL_AT, System.currentTimeMillis())
+                .putString(KEY_DIAG_BG_POLL_RES, result.take(180))
+                .commit()
+        }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    fun recordFgsStatus(context: Context, ok: Boolean, detail: String) {
+        runCatching {
+            diagPrefs(context).edit()
+                .putLong(KEY_DIAG_FGS_AT, System.currentTimeMillis())
+                .putBoolean(KEY_DIAG_FGS_OK, ok)
+                .putString(KEY_DIAG_FGS_DETAIL, detail.take(160))
+                .commit()
+        }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    fun recordFcmReceived(context: Context, type: String, notifOk: Boolean) {
+        runCatching {
+            diagPrefs(context).edit()
+                .putLong(KEY_DIAG_FCM_RECV_AT, System.currentTimeMillis())
+                .putString(KEY_DIAG_FCM_RECV_TYPE, type.take(80))
+                .putBoolean(KEY_DIAG_FCM_NOTIFY_OK, notifOk)
+                .commit()
+        }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    fun recordWorkerPush(context: Context, httpCode: Int, detail: String) {
+        runCatching {
+            diagPrefs(context).edit()
+                .putLong(KEY_DIAG_WORKER_AT, System.currentTimeMillis())
+                .putInt(KEY_DIAG_WORKER_CODE, httpCode)
+                .putString(KEY_DIAG_WORKER_DETAIL, detail.take(200))
+                .commit()
+        }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    fun recordTokenSync(context: Context, status: String, error: String? = null) {
+        runCatching {
+            val ed = diagPrefs(context).edit()
+                .putString(KEY_DIAG_TOKEN_SYNC, status.take(140))
+            if (error != null) {
+                ed.putString(KEY_DIAG_TOKEN_ERR, error.take(160))
+            }
+            ed.commit()
+        }
+    }
+
+    fun getPersistedDiagnostics(context: Context): PersistedDiagnostics {
+        val d = diagPrefs(context)
+        return PersistedDiagnostics(
+            lastBgWakeAtMs = d.getLong(KEY_DIAG_BG_WAKE_AT, 0L),
+            lastBgWakeSource = d.getString(KEY_DIAG_BG_WAKE_SRC, "") ?: "",
+            lastBgPollAtMs = d.getLong(KEY_DIAG_BG_POLL_AT, 0L),
+            lastBgPollResult = d.getString(KEY_DIAG_BG_POLL_RES, "") ?: "",
+            lastFgsAtMs = d.getLong(KEY_DIAG_FGS_AT, 0L),
+            lastFgsOk = d.getBoolean(KEY_DIAG_FGS_OK, false),
+            lastFgsDetail = d.getString(KEY_DIAG_FGS_DETAIL, "") ?: "",
+            lastFcmRecvAtMs = d.getLong(KEY_DIAG_FCM_RECV_AT, 0L),
+            lastFcmRecvType = d.getString(KEY_DIAG_FCM_RECV_TYPE, "") ?: "",
+            lastFcmNotifyOk = d.getBoolean(KEY_DIAG_FCM_NOTIFY_OK, false),
+            lastWorkerAtMs = d.getLong(KEY_DIAG_WORKER_AT, 0L),
+            lastWorkerCode = d.getInt(KEY_DIAG_WORKER_CODE, 0),
+            lastWorkerDetail = d.getString(KEY_DIAG_WORKER_DETAIL, "") ?: "",
+            lastTokenSyncStatus = d.getString(KEY_DIAG_TOKEN_SYNC, "") ?: "",
+            lastTokenError = d.getString(KEY_DIAG_TOKEN_ERR, "") ?: ""
+        )
     }
 }

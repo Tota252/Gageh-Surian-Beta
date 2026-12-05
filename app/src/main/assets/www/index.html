@@ -504,10 +504,12 @@
                 <button type="button" onclick="closeModal('modal-driver-auth')" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center"><i class="fas fa-times"></i></button>
             </div>
 
-            <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl mb-5">
+            <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl mb-4">
                 <button type="button" id="tab-drv-login" onclick="switchDriverTab('login')" class="py-2 rounded-lg text-xs font-bold bg-white text-emerald-700 shadow-sm transition">Login Mitra</button>
                 <button type="button" id="tab-drv-register" onclick="switchDriverTab('register')" class="py-2 rounded-lg text-xs font-bold text-slate-500 transition">Daftar Baru</button>
             </div>
+
+            <div id="drv-auth-inline-notice" class="hidden mb-4 p-3 rounded-xl border text-xs font-semibold leading-relaxed"></div>
 
             <div id="form-drv-login" class="space-y-4">
                 <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
@@ -5222,6 +5224,25 @@
             }
         }
 
+        let activeGoogleSignInPollTimer = null;
+
+        function setDriverAuthNotice(message, tone = 'info') {
+            const box = document.getElementById('drv-auth-inline-notice');
+            if (!box) return;
+            if (!message) {
+                box.classList.add('hidden');
+                box.innerText = '';
+                return;
+            }
+            const toneClass = tone === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-700'
+                : (tone === 'warn'
+                    ? 'bg-amber-50 border-amber-300 text-amber-900'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800');
+            box.className = `mb-4 p-3 rounded-xl border text-xs font-semibold leading-relaxed ${toneClass}`;
+            box.innerText = message;
+        }
+
         window.__onNativeGoogleSignInResult = function(rawJson) {
             let parsed = { ok: false, cancelled: false, error: 'Respons login Google tidak valid.' };
             try {
@@ -5230,6 +5251,10 @@
             if (activeGoogleSignInTimeout) {
                 clearTimeout(activeGoogleSignInTimeout);
                 activeGoogleSignInTimeout = null;
+            }
+            if (activeGoogleSignInPollTimer) {
+                clearInterval(activeGoogleSignInPollTimer);
+                activeGoogleSignInPollTimer = null;
             }
             const resolver = activeGoogleSignInResolver;
             activeGoogleSignInResolver = null;
@@ -5273,31 +5298,70 @@
         async function requestGoogleAccountSignIn() {
             if (hasNativeAndroidBridge() && typeof window.AndroidBridge.startGoogleSignIn === 'function') {
                 return await new Promise((resolve) => {
+                    let settled = false;
+                    let baseSeq = 0;
+                    try {
+                        if (typeof window.AndroidBridge.pollGoogleSignInStatusJson === 'function') {
+                            const initStatus = JSON.parse(window.AndroidBridge.pollGoogleSignInStatusJson() || '{}');
+                            baseSeq = Number(initStatus.seq || 0);
+                        }
+                    } catch (_) {}
+
+                    const finish = (res) => {
+                        if (settled) return;
+                        settled = true;
+                        if (activeGoogleSignInTimeout) {
+                            clearTimeout(activeGoogleSignInTimeout);
+                            activeGoogleSignInTimeout = null;
+                        }
+                        if (activeGoogleSignInPollTimer) {
+                            clearInterval(activeGoogleSignInPollTimer);
+                            activeGoogleSignInPollTimer = null;
+                        }
+                        if (activeGoogleSignInResolver === finish) {
+                            activeGoogleSignInResolver = null;
+                        }
+                        resolve(res);
+                    };
+
                     if (activeGoogleSignInTimeout) {
                         clearTimeout(activeGoogleSignInTimeout);
                         activeGoogleSignInTimeout = null;
+                    }
+                    if (activeGoogleSignInPollTimer) {
+                        clearInterval(activeGoogleSignInPollTimer);
+                        activeGoogleSignInPollTimer = null;
                     }
                     if (typeof activeGoogleSignInResolver === 'function') {
                         const prev = activeGoogleSignInResolver;
                         activeGoogleSignInResolver = null;
                         try { prev({ ok: false, cancelled: true, error: '' }); } catch (_) {}
                     }
-                    activeGoogleSignInResolver = resolve;
+                    activeGoogleSignInResolver = finish;
+
                     activeGoogleSignInTimeout = setTimeout(() => {
-                        const r = activeGoogleSignInResolver;
-                        activeGoogleSignInResolver = null;
-                        activeGoogleSignInTimeout = null;
-                        if (typeof r === 'function') {
-                            r({ ok: false, cancelled: false, error: 'Waktu pemilihan Akun Google habis. Pastikan koneksi internet aktif lalu coba lagi.' });
-                        }
-                    }, 45000);
+                        finish({ ok: false, cancelled: false, error: 'Waktu pemilihan Akun Google habis. Pastikan koneksi internet aktif lalu coba lagi.' });
+                    }, 40000);
+
+                    if (typeof window.AndroidBridge.pollGoogleSignInStatusJson === 'function') {
+                        activeGoogleSignInPollTimer = setInterval(() => {
+                            try {
+                                const raw = window.AndroidBridge.pollGoogleSignInStatusJson();
+                                if (!raw) return;
+                                const st = JSON.parse(raw);
+                                const completedSeq = Number(st.completedSeq || 0);
+                                if (!st.inProgress && completedSeq > baseSeq && st.resultJson) {
+                                    const parsed = JSON.parse(st.resultJson);
+                                    finish(parsed);
+                                }
+                            } catch (_) {}
+                        }, 250);
+                    }
+
                     try {
                         window.AndroidBridge.startGoogleSignIn();
                     } catch (e) {
-                        clearTimeout(activeGoogleSignInTimeout);
-                        activeGoogleSignInTimeout = null;
-                        activeGoogleSignInResolver = null;
-                        resolve({ ok: false, cancelled: false, error: e?.message || 'Gagal membuka dialog Akun Google.' });
+                        finish({ ok: false, cancelled: false, error: e?.message || 'Gagal membuka dialog Akun Google.' });
                     }
                 });
             }
@@ -5423,26 +5487,38 @@
         }
 
         window.startDriverRegistrationWithGoogle = async (btnEl = null) => {
+            setDriverAuthNotice('Membuka daftar Akun Google di perangkat Anda...', 'info');
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 try {
                     const gRes = await requestGoogleAccountSignIn();
                     if (!gRes) {
+                        setDriverAuthNotice('Tidak ada respons dari pemilih Akun Google.', 'error');
                         return showDialog('Gagal Memilih Akun Google', 'Tidak ada respons dari pemilih Akun Google.', 'error');
                     }
-                    if (gRes.cancelled) return;
+                    if (gRes.cancelled) {
+                        const detailNote = gRes.detail ? ` (${gRes.detail})` : '';
+                        setDriverAuthNotice(`Pemilihan Akun Google dibatalkan${detailNote}. Silakan tekan tombol Daftar untuk memilih akun lagi.`, 'warn');
+                        return;
+                    }
                     if (!gRes.ok) {
+                        setDriverAuthNotice(gRes.error || 'Gagal memilih Akun Google.', 'error');
                         return showDialog('Gagal Memilih Akun Google', gRes.error || 'Tidak dapat terhubung ke Akun Google.', 'error');
                     }
+                    setDriverAuthNotice(`Akun ${gRes.email} dipilih. Memeriksa data mitra di server...`, 'info');
                     const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email);
                     if (existing) {
+                        setDriverAuthNotice('');
                         await completeDriverLoginSession(existing, gRes);
                         return;
                     }
+                    setDriverAuthNotice('');
                     openSeparateDriverRegisterWindow(gRes);
                 } catch (err) {
-                    showDialog('Gagal Memeriksa Akun', `Terjadi kendala server: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
+                    const errMsg = err?.message || 'Periksa koneksi internet Anda.';
+                    setDriverAuthNotice(`Gagal memeriksa akun: ${errMsg}`, 'error');
+                    showDialog('Gagal Memeriksa Akun', `Terjadi kendala server: ${errMsg}`, 'error');
                 }
-            }, { fallbackId: btnEl?.id || 'btn-start-driver-google-register', loadingText: 'Membuka Akun Google...' });
+            }, { fallbackId: btnEl?.id || 'btn-start-driver-google-register', loadingText: 'Memproses Akun Google...' });
         };
 
         window.connectGoogleForDriverRegister = async (btnEl = null) => {
@@ -5452,7 +5528,10 @@
                     if (!gRes) {
                         return showDialog('Gagal Memilih Akun Google', 'Tidak ada respons dari pemilih Akun Google.', 'error');
                     }
-                    if (gRes.cancelled) return;
+                    if (gRes.cancelled) {
+                        const detailNote = gRes.detail ? ` (${gRes.detail})` : '';
+                        return showDialog('Pemilihan Akun Dibatalkan', `Pemilihan Akun Google dibatalkan${detailNote}. Silakan pilih Akun Google Anda.`, 'info');
+                    }
                     if (!gRes.ok) {
                         return showDialog('Gagal Memilih Akun Google', gRes.error || 'Tidak dapat terhubung ke Akun Google.', 'error');
                     }
@@ -5528,23 +5607,33 @@
         };
 
         window.loginDriverWithGoogle = async (btnEl = null) => {
+            setDriverAuthNotice('Membuka daftar Akun Google di perangkat Anda...', 'info');
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 try {
                     const gRes = await requestGoogleAccountSignIn();
                     if (!gRes) {
+                        setDriverAuthNotice('Tidak ada respons dari pemilih Akun Google.', 'error');
                         return showDialog('Gagal Login Google', 'Tidak ada respons dari pemilih Akun Google.', 'error');
                     }
-                    if (gRes.cancelled) return;
+                    if (gRes.cancelled) {
+                        const detailNote = gRes.detail ? ` (${gRes.detail})` : '';
+                        setDriverAuthNotice(`Pemilihan Akun Google dibatalkan${detailNote}. Silakan tekan tombol Masuk dengan Akun Google lagi.`, 'warn');
+                        return;
+                    }
                     if (!gRes.ok) {
+                        setDriverAuthNotice(gRes.error || 'Gagal login dengan Akun Google.', 'error');
                         return showDialog('Gagal Login Google', gRes.error || 'Tidak dapat masuk dengan Akun Google.', 'error');
                     }
 
+                    setDriverAuthNotice(`Akun ${gRes.email} dipilih. Memeriksa data mitra di server...`, 'info');
                     const foundDriver = await findDriverByGoogleAccount(gRes.uid, gRes.email);
                     if (foundDriver) {
+                        setDriverAuthNotice('');
                         await completeDriverLoginSession(foundDriver, gRes);
                         return;
                     }
 
+                    setDriverAuthNotice('');
                     openSeparateDriverRegisterWindow(gRes);
                     showDialog(
                         'Akun Google Belum Terdaftar',
@@ -5552,9 +5641,11 @@
                         'info'
                     );
                 } catch (err) {
-                    showDialog('Gagal Login', `Terjadi kendala server: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
+                    const errMsg = err?.message || 'Periksa koneksi internet Anda.';
+                    setDriverAuthNotice(`Gagal memeriksa akun: ${errMsg}`, 'error');
+                    showDialog('Gagal Login', `Terjadi kendala server: ${errMsg}`, 'error');
                 }
-            }, { fallbackId: 'btn-login-driver-google', loadingText: 'Membuka Akun Google...' });
+            }, { fallbackId: 'btn-login-driver-google', loadingText: 'Memproses Akun Google...' });
         };
 
         window.linkLegacyDriverWithGoogle = async (btnEl = null) => {

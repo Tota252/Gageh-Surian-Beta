@@ -27,7 +27,8 @@ class WebAppBridge(
     private val onCallAudioStateChanged: (Boolean) -> Unit,
     private val onWebAppReady: () -> Unit = {},
     private val onStartGoogleSignIn: () -> Unit = {},
-    private val onSignOutGoogle: () -> Unit = {}
+    private val onSignOutGoogle: () -> Unit = {},
+    private val onPollGoogleSignInStatus: () -> String = { "{\"inProgress\":false,\"seq\":0}" }
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -264,6 +265,9 @@ class WebAppBridge(
     fun startGoogleSignIn() {
         mainHandler.post { onStartGoogleSignIn() }
     }
+
+    @JavascriptInterface
+    fun pollGoogleSignInStatusJson(): String = onPollGoogleSignInStatus()
 
     @JavascriptInterface
     fun signOutGoogleAccount() {

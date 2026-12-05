@@ -125,7 +125,13 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var isGoogleSignInInProgress: Boolean = false
     @Volatile
+    private var googleSignInSeq: Long = 0L
+    @Volatile
+    private var completedGoogleSignInSeq: Long = 0L
+    @Volatile
     private var pendingGoogleSignInResultJson: String? = null
+    @Volatile
+    private var latestGoogleSignInResultJson: String? = null
 
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -215,10 +221,15 @@ class MainActivity : ComponentActivity() {
                 dispatchPendingNotifClick()
             },
             onStartGoogleSignIn = {
+                val seq = ++googleSignInSeq
                 isGoogleSignInInProgress = true
                 pendingGoogleSignInResultJson = null
+                latestGoogleSignInResultJson = null
                 GoogleAuthHelper.signIn(this, lifecycleScope) { resultJson ->
+                    if (seq != googleSignInSeq) return@signIn
                     isGoogleSignInInProgress = false
+                    completedGoogleSignInSeq = seq
+                    latestGoogleSignInResultJson = resultJson
                     pendingGoogleSignInResultJson = resultJson
                     runOnUiThread {
                         dispatchPendingGoogleSignInResult()
@@ -226,9 +237,19 @@ class MainActivity : ComponentActivity() {
                 }
             },
             onSignOutGoogle = {
+                googleSignInSeq++
                 isGoogleSignInInProgress = false
                 pendingGoogleSignInResultJson = null
+                latestGoogleSignInResultJson = null
                 GoogleAuthHelper.signOut(this, lifecycleScope)
+            },
+            onPollGoogleSignInStatus = {
+                JSONObject().apply {
+                    put("inProgress", isGoogleSignInInProgress)
+                    put("seq", googleSignInSeq)
+                    put("completedSeq", completedGoogleSignInSeq)
+                    latestGoogleSignInResultJson?.let { put("resultJson", it) }
+                }.toString()
             }
         )
 
@@ -709,9 +730,10 @@ class MainActivity : ComponentActivity() {
 
     private fun dispatchPendingGoogleSignInResult() {
         val wv = webView ?: return
-        val json = pendingGoogleSignInResultJson ?: return
-        pendingGoogleSignInResultJson = null
+        if (pendingGoogleSignInResultJson == null) return
         wv.post {
+            val json = pendingGoogleSignInResultJson ?: return@post
+            pendingGoogleSignInResultJson = null
             runCatching { wv.onResume() }
             wv.evaluateJavascript(
                 "if (typeof window.__onNativeGoogleSignInResult === 'function') { " +
@@ -732,7 +754,13 @@ class MainActivity : ComponentActivity() {
     private fun applyPendingOtaReloadIfSafe(fromNotificationTap: Boolean): Boolean {
         if (!OtaWebUpdateManager.hasPendingReload(this)) return false
         val session = SessionPrefs.getSession(this)
-        if (!fromNotificationTap && (viewModel.uiState.value.isInVoiceCall || session.hasActiveTransaction)) {
+        if (!fromNotificationTap && (
+                viewModel.uiState.value.isInVoiceCall ||
+                    session.hasActiveTransaction ||
+                    isGoogleSignInInProgress ||
+                    pendingGoogleSignInResultJson != null
+                )
+        ) {
             return false
         }
         val wv = webView ?: return false

@@ -708,7 +708,7 @@ object BackgroundFirestorePoller {
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastDriverRecoveryPollMs >= 45_000L) {
                 lastDriverRecoveryPollMs = nowMs
-                val myDocs = runSingleFieldQuery(context, "orders", "driverId", session.userId, token, limit = 5)
+                val myDocs = runSingleFieldQuery(context, "orders", "driverId", session.userId, token, limit = 50)
                 if (myDocs != null) {
                     for (doc in myDocs) {
                         val fields = doc.optJSONObject("fields") ?: continue
@@ -741,7 +741,8 @@ object BackgroundFirestorePoller {
 
         val refreshedSession = SessionPrefs.getSession(context)
         if (currentActiveId.isBlank() && refreshedSession.activeOrderId.isBlank()) {
-            val searchingDocs = runSingleFieldQuery(context, "orders", "targetDriverId", session.userId, token, limit = 5)
+            val searchingDocs = runSingleFieldQuery(context, "orders", "status", "searching", token, limit = 30)
+                ?: runSingleFieldQuery(context, "orders", "targetDriverId", session.userId, token, limit = 50)
             if (searchingDocs == null) {
                 lastOrderPollNote = "query_failed"
                 return
@@ -788,7 +789,7 @@ object BackgroundFirestorePoller {
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastPassengerRecoveryPollMs < 45_000L) return
             lastPassengerRecoveryPollMs = nowMs
-            val paxOrders = runSingleFieldQuery(context, "orders", "paxId", session.userId, token, limit = 5) ?: return
+            val paxOrders = runSingleFieldQuery(context, "orders", "paxId", session.userId, token, limit = 50) ?: return
             for (d in paxOrders) {
                 val f = d.optJSONObject("fields") ?: continue
                 val st = readString(f, "status")

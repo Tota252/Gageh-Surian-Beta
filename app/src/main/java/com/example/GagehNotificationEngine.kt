@@ -347,8 +347,12 @@ object GagehNotificationEngine {
             NotificationManagerCompat.from(appCtx).notify(notifId, notification)
             noteSystemNotificationPlayed()
             if (longRing && !SessionPrefs.isAppForeground) {
-                val ringKind = if (cleanTag.lowercase().startsWith("call-") ||
-                    cleanTag.lowercase().contains("incoming-call")
+                val lowerTag = cleanTag.lowercase()
+                val ringKind = if (lowerTag.startsWith("call-") ||
+                    lowerTag.startsWith("fcm-call-") ||
+                    lowerTag.contains("incoming-call") ||
+                    type.equals("call", ignoreCase = true) ||
+                    type.equals("incoming_call", ignoreCase = true)
                 ) {
                     "call"
                 } else {

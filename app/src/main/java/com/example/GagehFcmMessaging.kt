@@ -576,6 +576,7 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
                 GagehNotificationEngine.stopRinging(appCtx)
                 if (trxId.isNotBlank()) {
                     GagehNotificationEngine.cancel(appCtx, "fcm-call-$trxId")
+                    GagehNotificationEngine.cancel(appCtx, "call-$trxId")
                 }
                 SessionPrefs.recordFcmReceived(appCtx, FcmDiagnostics.lastFcmReceivedType, true)
                 return
@@ -603,14 +604,20 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
             val rawTag = data["tag"].orEmpty().trim()
             val resolvedTag = when {
                 rawTag.isNotBlank() -> rawTag
-                typeLower.contains("call") -> "fcm-call-${trxId.ifBlank { nowMs.toString() }}_$nowMs"
+                typeLower.contains("call") -> "fcm-call-${trxId.ifBlank { nowMs.toString() }}"
                 typeLower == "chat" -> "fcm-chat-${trxId.ifBlank { nowMs.toString() }}-$nowMs"
                 typeLower == "broadcast" || typeLower == "admin" -> "fcm-broadcast-$nowMs"
                 typeLower.contains("order") -> "fcm-order-${trxId.ifBlank { nowMs.toString() }}-$typeLower-$nowMs"
                 else -> "fcm-info-$nowMs"
             }
 
-            if (!SessionPrefs.markEventSeen(appCtx, resolvedTag)) {
+            val dedupKey = if (typeLower.contains("call")) {
+                val callInstance = remoteMessage.messageId?.takeIf { it.isNotBlank() } ?: (nowMs / 3_000L).toString()
+                "fcm-call-${trxId.ifBlank { nowMs.toString() }}-$callInstance"
+            } else {
+                resolvedTag
+            }
+            if (!SessionPrefs.markEventSeen(appCtx, dedupKey)) {
                 return
             }
 

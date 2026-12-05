@@ -25,7 +25,9 @@ class WebAppBridge(
     private val onRequestNotifPermission: () -> Unit,
     private val onRequestLocationPermission: () -> Unit,
     private val onCallAudioStateChanged: (Boolean) -> Unit,
-    private val onWebAppReady: () -> Unit = {}
+    private val onWebAppReady: () -> Unit = {},
+    private val onStartGoogleSignIn: () -> Unit = {},
+    private val onSignOutGoogle: () -> Unit = {}
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -259,11 +261,22 @@ class WebAppBridge(
         SessionPrefs.hasSeenEvent(context, eventKey)
 
     @JavascriptInterface
+    fun startGoogleSignIn() {
+        mainHandler.post { onStartGoogleSignIn() }
+    }
+
+    @JavascriptInterface
+    fun signOutGoogleAccount() {
+        mainHandler.post { onSignOutGoogle() }
+    }
+
+    @JavascriptInterface
     fun clearBackgroundSession() {
         SessionPrefs.clearSession(context)
         FcmTokenManager.clearSyncMarker(context)
         GagehNotificationEngine.stopRinging(context)
         mainHandler.post {
+            onSignOutGoogle()
             GagehNotificationEngine.cancelAllBackground(context.applicationContext)
         }
     }

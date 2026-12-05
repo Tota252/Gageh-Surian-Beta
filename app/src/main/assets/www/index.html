@@ -510,22 +510,73 @@
             </div>
 
             <div id="form-drv-login" class="space-y-4">
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1.5">ID Driver (6 Digit) atau No. WhatsApp</label>
-                    <input type="text" id="login-drv-identifier" placeholder="Contoh: A8K9P2 atau 08123456789" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:outline-none text-sm font-semibold uppercase">
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
+                    <div class="w-12 h-12 rounded-2xl bg-white border border-slate-200 shadow-sm mx-auto flex items-center justify-center">
+                        <svg class="w-6 h-6" viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+                            <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+                            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+                        </svg>
+                    </div>
+                    <h4 class="text-sm font-extrabold text-slate-800">Masuk dengan Akun Google</h4>
+                    <p class="text-xs text-slate-500 leading-relaxed">Login Mitra Driver kini menggunakan Akun Google yang terdaftar agar lebih aman dan praktis tanpa nomor WhatsApp.</p>
                 </div>
-                <button type="button" id="btn-login-driver" onclick="loginDriver(this)" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl shadow-lg transition">
-                    Masuk Dashboard Driver
+
+                <button type="button" id="btn-login-driver-google" onclick="loginDriverWithGoogle(this)" class="w-full bg-white hover:bg-slate-50 border-2 border-slate-200 hover:border-emerald-500 text-slate-800 font-extrabold py-3.5 px-4 rounded-xl shadow-sm transition flex items-center justify-center gap-3">
+                    <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+                        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+                    </svg>
+                    <span>Masuk dengan Akun Google</span>
                 </button>
+
+                <div class="pt-1 text-center">
+                    <button type="button" onclick="toggleLegacyDriverLinkBox()" class="text-[11px] font-bold text-emerald-700 hover:underline">
+                        Sudah punya ID Driver lama? Tautkan ke Google
+                    </button>
+                </div>
+
+                <div id="drv-link-legacy-box" class="hidden p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2.5">
+                    <p class="text-[11px] text-amber-900 font-semibold leading-relaxed">
+                        Jika sebelumnya Anda sudah terdaftar (punya saldo/ID 6 digit) dan belum terhubung ke Google, masukkan ID Driver Anda sekali saja lalu hubungkan dengan Akun Google:
+                    </p>
+                    <input type="text" id="link-drv-legacy-id" placeholder="Masukkan ID Driver 6 Digit (Contoh: A8K9P2)" class="w-full px-3.5 py-2.5 rounded-xl border border-amber-300 bg-white focus:border-emerald-500 focus:outline-none text-xs font-mono font-bold uppercase">
+                    <button type="button" id="btn-link-legacy-google" onclick="linkLegacyDriverWithGoogle(this)" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-xs shadow-sm transition">
+                        Tautkan ID Lama &amp; Masuk dengan Google
+                    </button>
+                </div>
             </div>
 
             <div id="form-drv-register" class="hidden space-y-3.5">
+                <div id="reg-google-status-box" class="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                    <div id="reg-google-unlinked" class="flex items-center justify-between gap-2">
+                        <div>
+                            <p class="text-xs font-extrabold text-slate-700">Akun Google Mitra</p>
+                            <p class="text-[11px] text-slate-500">Wajib pilih Akun Google untuk login.</p>
+                        </div>
+                        <button type="button" id="btn-reg-pick-google" onclick="connectGoogleForDriverRegister(this)" class="shrink-0 px-3 py-2 rounded-xl bg-white border border-slate-300 hover:border-emerald-500 text-xs font-extrabold text-slate-800 shadow-xs">
+                            Pilih Google
+                        </button>
+                    </div>
+                    <div id="reg-google-linked" class="hidden flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="text-[11px] font-bold text-emerald-700"><i class="fas fa-circle-check mr-1"></i>Google Terhubung</p>
+                            <p id="reg-google-email-label" class="text-xs font-extrabold text-slate-800 truncate">-</p>
+                        </div>
+                        <button type="button" onclick="connectGoogleForDriverRegister(this)" class="shrink-0 text-[11px] font-bold text-slate-500 hover:text-emerald-700 underline">
+                            Ganti Akun
+                        </button>
+                    </div>
+                </div>
                 <div>
                     <label class="block text-xs font-bold text-slate-600 mb-1">Nama Lengkap</label>
                     <input type="text" id="reg-drv-name" placeholder="Nama sesuai KTP" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 focus:outline-none text-sm font-semibold">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1">Nomor WhatsApp Aktif</label>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Nomor WhatsApp Aktif (Kontak Penumpang)</label>
                     <input type="tel" id="reg-drv-wa" placeholder="0812xxxxxxxx" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 focus:outline-none text-sm font-semibold">
                 </div>
                 <div>
@@ -3992,6 +4043,11 @@
             window.name = '';
             try { history.replaceState(null, null, window.location.pathname + window.location.search); } catch (_) {}
             try {
+                if (typeof setPendingDriverGoogleAuth === 'function') {
+                    setPendingDriverGoogleAuth(null);
+                }
+            } catch (_) {}
+            try {
                 if (hasNativeAndroidBridge() && typeof window.AndroidBridge.clearBackgroundSession === 'function') {
                     window.AndroidBridge.clearBackgroundSession();
                 }
@@ -4922,80 +4978,320 @@
             }, { fallbackId: 'btn-pax-history', iconOnly: true });
         };
 
+        let pendingDriverGoogleAuth = null;
+        let activeGoogleSignInResolver = null;
+        let activeGoogleSignInTimeout = null;
+
+        window.__onNativeGoogleSignInResult = function(rawJson) {
+            let parsed = { ok: false, cancelled: false, error: 'Respons login Google tidak valid.' };
+            try {
+                parsed = typeof rawJson === 'string' ? JSON.parse(rawJson || '{}') : (rawJson || parsed);
+            } catch (_) {}
+            if (activeGoogleSignInTimeout) {
+                clearTimeout(activeGoogleSignInTimeout);
+                activeGoogleSignInTimeout = null;
+            }
+            const resolver = activeGoogleSignInResolver;
+            activeGoogleSignInResolver = null;
+            if (typeof resolver === 'function') resolver(parsed);
+        };
+
+        function setPendingDriverGoogleAuth(googleUser) {
+            pendingDriverGoogleAuth = (googleUser && googleUser.uid && googleUser.email) ? {
+                uid: String(googleUser.uid).trim(),
+                email: String(googleUser.email).trim().toLowerCase(),
+                displayName: String(googleUser.displayName || '').trim(),
+                photoUrl: String(googleUser.photoUrl || '').trim()
+            } : null;
+
+            const unlinkedEl = document.getElementById('reg-google-unlinked');
+            const linkedEl = document.getElementById('reg-google-linked');
+            const emailEl = document.getElementById('reg-google-email-label');
+            const nameInput = document.getElementById('reg-drv-name');
+            if (pendingDriverGoogleAuth) {
+                if (unlinkedEl) unlinkedEl.classList.add('hidden');
+                if (linkedEl) linkedEl.classList.remove('hidden');
+                if (emailEl) emailEl.innerText = pendingDriverGoogleAuth.email;
+                if (nameInput && !nameInput.value.trim() && pendingDriverGoogleAuth.displayName) {
+                    nameInput.value = pendingDriverGoogleAuth.displayName;
+                }
+            } else {
+                if (unlinkedEl) unlinkedEl.classList.remove('hidden');
+                if (linkedEl) linkedEl.classList.add('hidden');
+                if (emailEl) emailEl.innerText = '-';
+            }
+        }
+
+        window.toggleLegacyDriverLinkBox = function(forceOpen = null) {
+            const box = document.getElementById('drv-link-legacy-box');
+            if (!box) return;
+            if (forceOpen === true) box.classList.remove('hidden');
+            else if (forceOpen === false) box.classList.add('hidden');
+            else box.classList.toggle('hidden');
+        };
+
+        async function requestGoogleAccountSignIn() {
+            if (hasNativeAndroidBridge() && typeof window.AndroidBridge.startGoogleSignIn === 'function') {
+                return await new Promise((resolve) => {
+                    if (activeGoogleSignInTimeout) clearTimeout(activeGoogleSignInTimeout);
+                    activeGoogleSignInResolver = resolve;
+                    activeGoogleSignInTimeout = setTimeout(() => {
+                        const r = activeGoogleSignInResolver;
+                        activeGoogleSignInResolver = null;
+                        activeGoogleSignInTimeout = null;
+                        if (typeof r === 'function') {
+                            r({ ok: false, cancelled: false, error: 'Waktu pemilihan Akun Google habis. Silakan coba lagi.' });
+                        }
+                    }, 90000);
+                    try {
+                        window.AndroidBridge.startGoogleSignIn();
+                    } catch (e) {
+                        clearTimeout(activeGoogleSignInTimeout);
+                        activeGoogleSignInTimeout = null;
+                        activeGoogleSignInResolver = null;
+                        resolve({ ok: false, cancelled: false, error: e?.message || 'Gagal membuka dialog Akun Google.' });
+                    }
+                });
+            }
+
+            if (auth && typeof firebase !== 'undefined' && firebase.auth && firebase.auth.GoogleAuthProvider) {
+                try {
+                    const provider = new firebase.auth.GoogleAuthProvider();
+                    const cred = await auth.signInWithPopup(provider);
+                    const user = cred?.user;
+                    if (user && user.email) {
+                        currentUserAuth = user;
+                        return {
+                            ok: true,
+                            cancelled: false,
+                            uid: user.uid,
+                            email: String(user.email).trim().toLowerCase(),
+                            displayName: String(user.displayName || '').trim(),
+                            photoUrl: String(user.photoURL || '').trim()
+                        };
+                    }
+                    return { ok: false, cancelled: false, error: 'Email Akun Google tidak terbaca.' };
+                } catch (e) {
+                    const code = String(e?.code || '');
+                    const cancelled = code.includes('popup-closed') || code.includes('cancelled');
+                    return { ok: false, cancelled, error: e?.message || 'Gagal login Google di browser.' };
+                }
+            }
+
+            return { ok: false, cancelled: false, error: 'Login Google memerlukan aplikasi Android Gageh Surian terbaru.' };
+        }
+
+        async function findDriverByGoogleAccount(uid, email) {
+            await ensureFirebaseAuth();
+            let foundDriver = null;
+            const cleanUid = String(uid || '').trim();
+            const cleanEmail = String(email || '').trim().toLowerCase();
+
+            if (cleanUid) {
+                const uidSnap = await getPublicCol('drivers').where('googleUid', '==', cleanUid).get();
+                uidSnap.forEach(docSnap => {
+                    const d = docSnap.data();
+                    if (isAccountSuspendedData(d) || (!d.deletedByAdmin && d.status !== 'deleted')) foundDriver = d;
+                });
+            }
+            if (!foundDriver && cleanEmail) {
+                const emailSnap = await getPublicCol('drivers').where('email', '==', cleanEmail).get();
+                emailSnap.forEach(docSnap => {
+                    const d = docSnap.data();
+                    if (isAccountSuspendedData(d) || (!d.deletedByAdmin && d.status !== 'deleted')) foundDriver = d;
+                });
+            }
+            return foundDriver;
+        }
+
+        async function completeDriverLoginSession(driverDoc, googleUser = null) {
+            isLoggingOut = false;
+            const drvServer = driverDoc.server ? String(driverDoc.server).trim() : DEFAULT_ACCOUNT_SERVER;
+            const mergedDriver = {
+                ...driverDoc,
+                server: drvServer,
+                ...(googleUser?.uid && !driverDoc.googleUid ? { googleUid: googleUser.uid } : {}),
+                ...(googleUser?.email && !driverDoc.email ? { email: googleUser.email } : {}),
+                ...(googleUser?.photoUrl && !driverDoc.photoUrl ? { photoUrl: googleUser.photoUrl } : {})
+            };
+
+            if (googleUser && driverDoc.id && (!driverDoc.googleUid || !driverDoc.email)) {
+                try {
+                    await getPublicDoc('drivers', driverDoc.id).update({
+                        googleUid: mergedDriver.googleUid,
+                        email: mergedDriver.email,
+                        ...(mergedDriver.photoUrl ? { photoUrl: mergedDriver.photoUrl } : {}),
+                        lastLoginMethod: 'google',
+                        lastSeen: Date.now()
+                    });
+                } catch (_) {}
+            }
+
+            setPersistentDriverBalance(mergedDriver.id, Number(mergedDriver.balance) || 0);
+            appState.role = 'driver';
+            appState.userData = mergedDriver;
+            appState.location.server = drvServer;
+            setPendingDriverGoogleAuth(null);
+            saveSessionState();
+            refreshNativeFcmToken();
+            syncAccountTelemetryToAdmin(true);
+            closeModal('modal-driver-auth');
+            enterDriverDashboard(false);
+        }
+
+        window.connectGoogleForDriverRegister = async (btnEl = null) => {
+            await window.withFirebaseButtonLoading(btnEl, async () => {
+                const gRes = await requestGoogleAccountSignIn();
+                if (!gRes || gRes.cancelled) return;
+                if (!gRes.ok) {
+                    return showDialog('Gagal Memilih Akun Google', gRes.error || 'Tidak dapat terhubung ke Akun Google.', 'error');
+                }
+                try {
+                    const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email);
+                    if (existing) {
+                        await completeDriverLoginSession(existing, gRes);
+                        return;
+                    }
+                    setPendingDriverGoogleAuth(gRes);
+                } catch (err) {
+                    showDialog('Gagal Memeriksa Akun', `Terjadi kendala server: ${err.message}`, 'error');
+                }
+            }, { fallbackId: btnEl?.id || 'btn-reg-pick-google', loadingText: 'Memilih Google...' });
+        };
+
         window.registerDriver = async (btnEl = null) => {
             const name = document.getElementById('reg-drv-name').value.trim();
             const wa = document.getElementById('reg-drv-wa').value.trim();
             const plat = document.getElementById('reg-drv-plat').value.trim().toUpperCase();
             const vehicle = document.querySelector('input[name="reg-drv-vehicle"]:checked').value;
-            if (!name || !wa || !plat) return showDialog('Data Tidak Lengkap', 'Harap isi Nama, Nomor WhatsApp, dan Nomor Polisi kendaraan.', 'error');
+            if (!name || !wa || !plat) return showDialog('Data Tidak Lengkap', 'Harap isi Nama, Nomor WhatsApp aktif, dan Nomor Polisi kendaraan.', 'error');
+
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 try {
+                    if (!pendingDriverGoogleAuth) {
+                        const gRes = await requestGoogleAccountSignIn();
+                        if (!gRes || gRes.cancelled) return;
+                        if (!gRes.ok) {
+                            return showDialog('Akun Google Diperlukan', gRes.error || 'Pilih Akun Google untuk mendaftar sebagai Mitra Driver.', 'error');
+                        }
+                        const existing = await findDriverByGoogleAccount(gRes.uid, gRes.email);
+                        if (existing) {
+                            await completeDriverLoginSession(existing, gRes);
+                            return;
+                        }
+                        setPendingDriverGoogleAuth(gRes);
+                    }
+
                     await ensureFirebaseAuth();
-                    isLoggingOut = false;
                     const driverId = generateRandomCode(6);
                     const currentLoc = getCurrentLocationLabel();
                     const drvFcmToken = getNativeFcmToken();
                     const newDriver = {
-                        id: driverId, name, wa, plat, vehicle, balance: 0, isOnline: false, server: DEFAULT_ACCOUNT_SERVER,
-                        lat: appState.location.lat || -1.1167, lng: appState.location.lng || 100.7833, kecamatan: currentLoc, currentLocation: currentLoc, createdAt: Date.now(), lastSeen: Date.now(),
+                        id: driverId,
+                        name,
+                        wa,
+                        plat,
+                        vehicle,
+                        email: pendingDriverGoogleAuth.email,
+                        googleUid: pendingDriverGoogleAuth.uid,
+                        photoUrl: pendingDriverGoogleAuth.photoUrl || '',
+                        lastLoginMethod: 'google',
+                        balance: 0,
+                        isOnline: false,
+                        server: DEFAULT_ACCOUNT_SERVER,
+                        lat: appState.location.lat || -1.1167,
+                        lng: appState.location.lng || 100.7833,
+                        kecamatan: currentLoc,
+                        currentLocation: currentLoc,
+                        createdAt: Date.now(),
+                        lastSeen: Date.now(),
                         ...(drvFcmToken ? { fcmToken: drvFcmToken } : {})
                     };
                     await getPublicDoc('drivers', driverId).set(newDriver);
-                    setPersistentDriverBalance(driverId, 0);
-                    appState.role = 'driver'; appState.userData = newDriver; appState.location.server = DEFAULT_ACCOUNT_SERVER;
-                    saveSessionState();
-                    refreshNativeFcmToken();
-                    syncAccountTelemetryToAdmin(true);
-                    closeModal('modal-driver-auth');
-                    enterDriverDashboard(false);
+                    await completeDriverLoginSession(newDriver, pendingDriverGoogleAuth);
                 } catch (err) {
                     showDialog('Gagal Mendaftar', `Terjadi kendala server: ${err.message}`, 'error');
                 }
             }, { fallbackId: 'btn-register-driver', loadingText: 'Mendaftarkan Akun...' });
         };
 
-        window.loginDriver = async (btnEl = null) => {
-            const rawIdentifier = document.getElementById('login-drv-identifier').value.trim();
-            const identifier = rawIdentifier.toUpperCase();
-            if (!identifier) return showDialog('Input Kosong', 'Masukkan ID Driver (6 digit) atau Nomor WhatsApp terdaftar.', 'error');
+        window.loginDriverWithGoogle = async (btnEl = null) => {
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 try {
-                    await ensureFirebaseAuth();
-                    let foundDriver = null;
-                    const directSnap = await getPublicDoc('drivers', identifier).get().catch(() => null);
-                    if (directSnap && directSnap.exists) {
-                        const d = directSnap.data();
-                        if (isAccountSuspendedData(d) || (!d.deletedByAdmin && d.status !== 'deleted')) foundDriver = d;
+                    const gRes = await requestGoogleAccountSignIn();
+                    if (!gRes || gRes.cancelled) return;
+                    if (!gRes.ok) {
+                        return showDialog('Gagal Login Google', gRes.error || 'Tidak dapat masuk dengan Akun Google.', 'error');
                     }
-                    if (!foundDriver) {
-                        const waSnap = await getPublicCol('drivers').where('wa', '==', rawIdentifier).get();
-                        waSnap.forEach(docSnap => {
-                            const d = docSnap.data();
-                            if (isAccountSuspendedData(d) || (!d.deletedByAdmin && d.status !== 'deleted')) foundDriver = d;
-                        });
+
+                    const foundDriver = await findDriverByGoogleAccount(gRes.uid, gRes.email);
+                    if (foundDriver) {
+                        await completeDriverLoginSession(foundDriver, gRes);
+                        return;
                     }
-                    if (!foundDriver && rawIdentifier !== identifier) {
-                        const waUpperSnap = await getPublicCol('drivers').where('wa', '==', identifier).get();
-                        waUpperSnap.forEach(docSnap => {
-                            const d = docSnap.data();
-                            if (isAccountSuspendedData(d) || (!d.deletedByAdmin && d.status !== 'deleted')) foundDriver = d;
-                        });
-                    }
-                    if (!foundDriver) return showDialog('Akun Tidak Ditemukan', 'ID Driver atau Nomor WhatsApp tidak terdaftar atau telah dihapus oleh admin.', 'error');
-                    isLoggingOut = false;
-                    const drvServer = foundDriver.server ? String(foundDriver.server).trim() : DEFAULT_ACCOUNT_SERVER;
-                    setPersistentDriverBalance(foundDriver.id, Number(foundDriver.balance) || 0);
-                    appState.role = 'driver'; appState.userData = { ...foundDriver, server: drvServer }; appState.location.server = drvServer;
-                    saveSessionState();
-                    refreshNativeFcmToken();
-                    syncAccountTelemetryToAdmin(true);
-                    closeModal('modal-driver-auth');
-                    enterDriverDashboard(false);
+
+                    setPendingDriverGoogleAuth(gRes);
+                    switchDriverTab('register');
+                    showDialog(
+                        'Akun Google Belum Terdaftar',
+                        `Email ${gRes.email} belum terdaftar sebagai Mitra Driver. Silakan lengkapi pendaftaran di bawah ini, atau pindah ke tab Login Mitra untuk menautkan ID Driver lama Anda.`,
+                        'info'
+                    );
                 } catch (err) {
                     showDialog('Gagal Login', `Terjadi kendala server: ${err.message}`, 'error');
                 }
-            }, { fallbackId: 'btn-login-driver', loadingText: 'Menghubungkan...' });
+            }, { fallbackId: 'btn-login-driver-google', loadingText: 'Membuka Akun Google...' });
         };
+
+        window.linkLegacyDriverWithGoogle = async (btnEl = null) => {
+            const legacyId = (document.getElementById('link-drv-legacy-id')?.value || '').trim().toUpperCase();
+            if (!legacyId) {
+                return showDialog('ID Driver Kosong', 'Masukkan ID Driver 6 digit lama Anda (contoh: A8K9P2).', 'error');
+            }
+            await window.withFirebaseButtonLoading(btnEl, async () => {
+                try {
+                    await ensureFirebaseAuth();
+                    const snap = await getPublicDoc('drivers', legacyId).get().catch(() => null);
+                    const legacyDriver = (snap && snap.exists) ? snap.data() : null;
+                    if (!legacyDriver || (!isAccountSuspendedData(legacyDriver) && (legacyDriver.deletedByAdmin || legacyDriver.status === 'deleted'))) {
+                        return showDialog('ID Tidak Ditemukan', 'ID Driver 6 digit tidak terdaftar atau telah dihapus oleh admin.', 'error');
+                    }
+
+                    const gRes = pendingDriverGoogleAuth ? { ok: true, ...pendingDriverGoogleAuth } : await requestGoogleAccountSignIn();
+                    if (!gRes || gRes.cancelled) return;
+                    if (!gRes.ok) {
+                        return showDialog('Gagal Login Google', gRes.error || 'Tidak dapat memilih Akun Google.', 'error');
+                    }
+
+                    if (legacyDriver.googleUid && legacyDriver.googleUid !== gRes.uid) {
+                        return showDialog('Sudah Terhubung ke Akun Lain', 'ID Driver ini sudah ditautkan ke Akun Google lain. Gunakan Akun Google asli yang terhubung atau hubungi Admin.', 'error');
+                    }
+
+                    const alreadyBoundDriver = await findDriverByGoogleAccount(gRes.uid, gRes.email);
+                    if (alreadyBoundDriver && alreadyBoundDriver.id !== legacyDriver.id) {
+                        return showDialog('Email Google Sudah Dipakai', `Akun Google ${gRes.email} sudah terhubung ke ID Driver ${alreadyBoundDriver.id}.`, 'error');
+                    }
+
+                    await getPublicDoc('drivers', legacyDriver.id).update({
+                        googleUid: gRes.uid,
+                        email: gRes.email,
+                        ...(gRes.photoUrl ? { photoUrl: gRes.photoUrl } : {}),
+                        lastLoginMethod: 'google',
+                        lastSeen: Date.now()
+                    });
+                    await completeDriverLoginSession({
+                        ...legacyDriver,
+                        googleUid: gRes.uid,
+                        email: gRes.email,
+                        photoUrl: gRes.photoUrl || legacyDriver.photoUrl || ''
+                    }, gRes);
+                } catch (err) {
+                    showDialog('Gagal Menautkan Akun', `Terjadi kendala server: ${err.message}`, 'error');
+                }
+            }, { fallbackId: 'btn-link-legacy-google', loadingText: 'Menautkan Akun...' });
+        };
+
+        window.loginDriver = window.loginDriverWithGoogle;
 
         function enterDriverDashboard(showLocationAlert = false, fromCacheRestore = false) {
             document.getElementById('view-landing').classList.add('hidden');

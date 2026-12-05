@@ -209,6 +209,17 @@ class MainActivity : ComponentActivity() {
             onWebAppReady = {
                 isWebAppReady = true
                 dispatchPendingNotifClick()
+            },
+            onStartGoogleSignIn = {
+                GoogleAuthHelper.signIn(this, lifecycleScope) { resultJson ->
+                    evaluateJs(
+                        "if (typeof window.__onNativeGoogleSignInResult === 'function') { " +
+                            "window.__onNativeGoogleSignInResult(${JSONObject.quote(resultJson)}); }"
+                    )
+                }
+            },
+            onSignOutGoogle = {
+                GoogleAuthHelper.signOut(this, lifecycleScope)
             }
         )
 

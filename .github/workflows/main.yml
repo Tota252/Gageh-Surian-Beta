@@ -28,10 +28,14 @@ jobs:
           yes | sdkmanager --licenses || true
           yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" || true
           if [ ! -f "debug.keystore" ]; then
-            keytool -genkeypair -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Gageh Surian, OU=Dev, O=Gageh Surian, L=Solok, S=Sumbar, C=ID"
+            if [ -f "debug.keystore.base64" ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Gageh Surian, OU=Dev, O=Gageh Surian, L=Solok, S=Sumbar, C=ID"
+            fi
           fi
 
       - name: Configure Secrets Env

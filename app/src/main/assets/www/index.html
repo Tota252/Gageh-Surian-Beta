@@ -1733,15 +1733,43 @@
                             const fcmRecv = fcmReceivedNew || Number(diag.lastFcmReceivedAtMs || 0) > 0
                                 ? 'MASUK (Diterima HP!)'
                                 : 'BELUM MASUK ke HP';
-                            const allOk = !!(diag.hasToken && diag.secretConfigured && Number(diag.lastWorkerHttpCode) >= 200 && Number(diag.lastWorkerHttpCode) < 300 && fcmReceivedNew);
+                            const batteryIgnored = typeof diag.batteryIgnored === 'boolean'
+                                ? diag.batteryIgnored
+                                : (typeof window.AndroidBridge.isBatteryOptimizationIgnored === 'function' && window.AndroidBridge.isBatteryOptimizationIgnored());
+                            const exactAlarmOk = typeof diag.exactAlarmAllowed === 'boolean'
+                                ? diag.exactAlarmAllowed
+                                : (typeof window.AndroidBridge.canScheduleExactBackgroundAlarms === 'function' ? window.AndroidBridge.canScheduleExactBackgroundAlarms() : true);
+                            const batteryText = batteryIgnored ? 'Tidak dibatasi (Optimal)' : 'DIBATASI (wajib setel Tidak Dibatasi!)';
+                            const alarmText = exactAlarmOk ? 'Aktif' : 'BELUM AKTIF (izinkan Alarm & pengingat)';
+                            const fcmCoreOk = !!(diag.hasToken && diag.secretConfigured && Number(diag.lastWorkerHttpCode) >= 200 && Number(diag.lastWorkerHttpCode) < 300 && fcmReceivedNew);
+                            const allOk = fcmCoreOk && batteryIgnored && exactAlarmOk;
                             const extraHint = (!diag.hasToken && (gmsUnavailable || diag.isEmulator))
                                 ? '\n\nCatatan: Emulator tanpa Google Play Services (seperti emulator preview browser) memang tidak bisa menerbitkan token FCM Google. Uji Push FCM di HP Android asli yang memiliki Google Play Store.'
-                                : '';
-                            showDialog(
-                                allOk ? 'Hasil Tes Notifikasi & FCM (SUKSES)' : 'Hasil Tes FCM (PERLU CEK)',
-                                `1. Notifikasi Lokal: Aktif\n2. Token FCM HP: ${tokenOk}\n3. Secret APK: ${secretOk}\n4. Sinkron Firestore: ${diag.lastTokenSyncStatus || '-'}\n5. Cloudflare Worker: ${workerStatus}\n6. Sinyal Push FCM: ${fcmRecv}${extraHint}`,
-                                allOk ? 'info' : 'error'
-                            );
+                                : (!batteryIgnored ? '\n\nTips tutup Recent Apps: Setel Baterai aplikasi ke "Tidak dibatasi" & aktifkan Mulai Otomatis (Autostart) di Pengaturan HP.' : '');
+                            const diagMessage = `1. Notifikasi Lokal: Aktif\n2. Token FCM HP: ${tokenOk}\n3. Secret APK: ${secretOk}\n4. Sinkron Firestore: ${diag.lastTokenSyncStatus || '-'}\n5. Cloudflare Worker: ${workerStatus}\n6. Sinyal Push FCM: ${fcmRecv}\n7. Baterai Latar Belakang: ${batteryText}\n8. Izin Alarm Akurat: ${alarmText}${extraHint}`;
+                            if (fcmCoreOk && !batteryIgnored && typeof window.AndroidBridge.requestIgnoreBatteryOptimization === 'function') {
+                                showDialog(
+                                    'Perlu Atur Baterai (Agar Tembus Recent Apps)',
+                                    diagMessage,
+                                    'confirm',
+                                    () => window.AndroidBridge.requestIgnoreBatteryOptimization(),
+                                    'Atur Baterai Sekarang'
+                                );
+                            } else if (fcmCoreOk && !exactAlarmOk && typeof window.AndroidBridge.requestExactBackgroundAlarmPermission === 'function') {
+                                showDialog(
+                                    'Perlu Izin Alarm Akurat',
+                                    diagMessage,
+                                    'confirm',
+                                    () => window.AndroidBridge.requestExactBackgroundAlarmPermission(),
+                                    'Izinkan Alarm'
+                                );
+                            } else {
+                                showDialog(
+                                    allOk ? 'Hasil Tes Notifikasi & FCM (SUKSES)' : 'Hasil Tes FCM (PERLU CEK)',
+                                    diagMessage,
+                                    allOk ? 'info' : 'error'
+                                );
+                            }
                             return;
                         } catch (_) {}
                     }

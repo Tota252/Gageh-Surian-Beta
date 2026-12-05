@@ -834,15 +834,29 @@ object GagehNotificationEngine {
         maxDurationMs: Long = 30_000L
     ) {
         val appCtx = context.applicationContext
+        val safeDelayMs = delayMs.coerceAtLeast(300L)
+        val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wakeLock = runCatching {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gageh:ring_fallback_wake")?.apply {
+                setReferenceCounted(false)
+                acquire(safeDelayMs + 4_000L)
+            }
+        }.getOrNull()
         fallbackRingRunnable?.let { mainHandler.removeCallbacks(it) }
         val starter = Runnable {
             fallbackRingRunnable = null
-            if (ringPlayer == null && !SessionPrefs.isAppForeground) {
-                startRinging(appCtx, kind, maxDurationMs)
+            try {
+                if (ringPlayer == null && !SessionPrefs.isAppForeground) {
+                    startRinging(appCtx, kind, maxDurationMs)
+                }
+            } finally {
+                runCatching {
+                    if (wakeLock?.isHeld == true) wakeLock.release()
+                }
             }
         }
         fallbackRingRunnable = starter
-        mainHandler.postDelayed(starter, delayMs.coerceAtLeast(300L))
+        mainHandler.postDelayed(starter, safeDelayMs)
     }
 
     fun startRinging(context: Context, kind: String = "call", maxDurationMs: Long = 45_000L) {

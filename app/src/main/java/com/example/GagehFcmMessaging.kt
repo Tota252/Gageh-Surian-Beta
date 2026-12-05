@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.PowerManager
 import android.util.Log
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailabilityLight
@@ -83,6 +84,8 @@ object FcmDiagnostics {
             put("lastFcmReceivedType", lastFcmReceivedType)
             put("loggedInRole", session.role)
             put("loggedInUserId", session.userId)
+            put("batteryIgnored", GagehNotificationEngine.isIgnoringBatteryOptimizations(appCtx))
+            put("exactAlarmAllowed", GagehNotificationEngine.canScheduleExactAlarms(appCtx))
         }.toString()
     }
 }
@@ -257,8 +260,8 @@ object FcmTokenManager {
         return runCatching {
             val fallbackOptions = FirebaseOptions.Builder()
                 .setProjectId("gageh-surian")
-                .setApplicationId("1:156906661043:android:af2e3d561edca735487cc6")
-                .setApiKey("AIzaSyDUj0vSZPUZJ7-4RVCsWk6m-770kBd6iHc")
+                .setApplicationId("1:156906661043:android:fc98fa878593fcc9487cc6")
+                .setApiKey("AIzaSyAX6WZiQR3GRz8wE6LkmmpmUUWqQ-Dxny0")
                 .setGcmSenderId("156906661043")
                 .setDatabaseUrl("https://gageh-surian-default-rtdb.firebaseio.com")
                 .setStorageBucket("gageh-surian.firebasestorage.app")
@@ -494,64 +497,79 @@ class GagehFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)
         val appCtx = applicationContext
-        val data = remoteMessage.data
+        val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wakeLock = if (!SessionPrefs.isAppForeground) {
+            runCatching {
+                pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gageh:fcm_receive_wake")?.apply {
+                    setReferenceCounted(false)
+                    acquire(10_000L)
+                }
+            }.getOrNull()
+        } else null
+        try {
+            val data = remoteMessage.data
 
-        val type = data["type"].orEmpty().trim()
-        val trxId = data["trxId"].orEmpty().trim()
-        FcmDiagnostics.lastFcmReceivedAtMs = System.currentTimeMillis()
-        FcmDiagnostics.lastFcmReceivedType = type.ifBlank { "info" }
+            val type = data["type"].orEmpty().trim()
+            val trxId = data["trxId"].orEmpty().trim()
+            FcmDiagnostics.lastFcmReceivedAtMs = System.currentTimeMillis()
+            FcmDiagnostics.lastFcmReceivedType = type.ifBlank { "info" }
 
-        val title = data["title"]?.takeIf { it.isNotBlank() }
-            ?: remoteMessage.notification?.title?.takeIf { it.isNotBlank() }
-            ?: getString(R.string.app_name)
-        val body = data["body"]?.takeIf { it.isNotBlank() }
-            ?: data["message"]?.takeIf { it.isNotBlank() }
-            ?: remoteMessage.notification?.body?.takeIf { it.isNotBlank() }
-            ?: "Ada pembaruan baru di Gageh Surian."
+            val title = data["title"]?.takeIf { it.isNotBlank() }
+                ?: remoteMessage.notification?.title?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.app_name)
+            val body = data["body"]?.takeIf { it.isNotBlank() }
+                ?: data["message"]?.takeIf { it.isNotBlank() }
+                ?: remoteMessage.notification?.body?.takeIf { it.isNotBlank() }
+                ?: "Ada pembaruan baru di Gageh Surian."
 
-        if (SessionPrefs.isAppForeground &&
-            !type.equals("admin", true) &&
-            !type.equals("broadcast", true) &&
-            !type.equals("test_fcm", true)
-        ) {
-            return
+            if (SessionPrefs.isAppForeground &&
+                !type.equals("admin", true) &&
+                !type.equals("broadcast", true) &&
+                !type.equals("test_fcm", true)
+            ) {
+                return
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val rawTag = data["tag"].orEmpty().trim()
+            val typeLower = type.lowercase()
+            val resolvedTag = when {
+                rawTag.isNotBlank() -> rawTag
+                typeLower.contains("call") -> "fcm-call-${trxId.ifBlank { nowMs.toString() }}_$nowMs"
+                typeLower == "chat" -> "fcm-chat-${trxId.ifBlank { nowMs.toString() }}-$nowMs"
+                typeLower == "broadcast" || typeLower == "admin" -> "fcm-broadcast-$nowMs"
+                typeLower.contains("order") -> "fcm-order-${trxId.ifBlank { nowMs.toString() }}-$typeLower-$nowMs"
+                else -> "fcm-info-$nowMs"
+            }
+
+            if (!SessionPrefs.markEventSeen(appCtx, resolvedTag)) {
+                return
+            }
+
+            val payloadJson = runCatching {
+                JSONObject().apply {
+                    data.forEach { (k, v) -> put(k, v) }
+                    if (!has("title")) put("title", title)
+                    if (!has("body")) put("body", body)
+                    if (!has("message")) put("message", body)
+                    if (trxId.isNotBlank() && !has("trxId")) put("trxId", trxId)
+                    if (type.isNotBlank() && !has("type")) put("type", type)
+                }.toString()
+            }.getOrDefault("")
+
+            GagehNotificationEngine.notify(
+                context = appCtx,
+                title = title,
+                body = body,
+                tag = resolvedTag,
+                urgent = true,
+                payloadJson = payloadJson,
+                type = type
+            )
+        } finally {
+            runCatching {
+                if (wakeLock?.isHeld == true) wakeLock.release()
+            }
         }
-
-        val nowMs = System.currentTimeMillis()
-        val rawTag = data["tag"].orEmpty().trim()
-        val typeLower = type.lowercase()
-        val resolvedTag = when {
-            rawTag.isNotBlank() -> rawTag
-            typeLower.contains("call") -> "fcm-call-${trxId.ifBlank { nowMs.toString() }}_$nowMs"
-            typeLower == "chat" -> "fcm-chat-${trxId.ifBlank { nowMs.toString() }}-$nowMs"
-            typeLower == "broadcast" || typeLower == "admin" -> "fcm-broadcast-$nowMs"
-            typeLower.contains("order") -> "fcm-order-${trxId.ifBlank { nowMs.toString() }}-$typeLower-$nowMs"
-            else -> "fcm-info-$nowMs"
-        }
-
-        if (!SessionPrefs.markEventSeen(appCtx, resolvedTag)) {
-            return
-        }
-
-        val payloadJson = runCatching {
-            JSONObject().apply {
-                data.forEach { (k, v) -> put(k, v) }
-                if (!has("title")) put("title", title)
-                if (!has("body")) put("body", body)
-                if (!has("message")) put("message", body)
-                if (trxId.isNotBlank() && !has("trxId")) put("trxId", trxId)
-                if (type.isNotBlank() && !has("type")) put("type", type)
-            }.toString()
-        }.getOrDefault("")
-
-        GagehNotificationEngine.notify(
-            context = appCtx,
-            title = title,
-            body = body,
-            tag = resolvedTag,
-            urgent = true,
-            payloadJson = payloadJson,
-            type = type
-        )
     }
 }

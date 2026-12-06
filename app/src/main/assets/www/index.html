@@ -356,6 +356,12 @@
                     <i class="fas fa-hand-holding-dollar text-4xl text-emerald-400/50"></i>
                 </div>
             </div>
+
+            <footer id="pax-brand-footer" class="px-6 mt-7 mb-2 text-center">
+                <p class="text-[11px] font-semibold text-slate-400 leading-relaxed">
+                    Gageh Surian Dikelola Dan dikembangkan Oleh Tota Rahman
+                </p>
+            </footer>
         </div>
 
         <!-- 3. DRIVER DASHBOARD -->
@@ -445,6 +451,12 @@
                     <p id="drv-server-info" class="text-xs text-slate-500 mt-1">Standby di Server 27373</p>
                 </div>
             </div>
+
+            <footer id="drv-brand-footer" class="px-6 mt-auto pt-4 pb-2 text-center">
+                <p class="text-[11px] font-semibold text-slate-400 leading-relaxed">
+                    Gageh Surian Dikelola Dan dikembangkan Oleh Tota Rahman
+                </p>
+            </footer>
         </div>
 
         <!-- ACTIVE TRANSACTION DRAWER (GESEK KE ATAS / KETUK) -->
@@ -1292,6 +1304,59 @@
         </div>
     </div>
 
+    <div id="modal-delivery-proof" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-backdrop-fade" onclick="closeDeliveryProofModal()">
+        <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl animate-slide-up max-h-[90vh] overflow-y-auto" onclick="event.stopPropagation()">
+            <div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-lg shrink-0">
+                        <i class="fas fa-box-open"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h4 class="font-extrabold text-base text-slate-900 leading-tight">Bukti Pengantaran Delivery</h4>
+                        <p id="delivery-proof-subtitle" class="text-[11px] text-slate-500 mt-0.5 truncate">Wajib kirim minimal 3 foto ke chat customer</p>
+                    </div>
+                </div>
+                <button type="button" id="btn-close-delivery-proof" onclick="closeDeliveryProofModal()" aria-label="Tutup popup bukti delivery" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center shrink-0">
+                    <i class="fas fa-times text-xs"></i>
+                </button>
+            </div>
+
+            <div class="mt-3 p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5">
+                <i class="fas fa-circle-info text-emerald-600 text-sm mt-0.5 shrink-0"></i>
+                <p class="text-[11px] text-emerald-900 leading-relaxed">
+                    Ketuk masing-masing kotak di bawah untuk memilih minimal <strong>3 foto bukti pengantaran</strong> dari galeri. Semua foto akan otomatis terkirim ke <strong>Chat Customer</strong> sebelum order diselesaikan.
+                </p>
+            </div>
+
+            <div class="mt-3 flex items-center justify-between">
+                <span class="text-xs font-extrabold text-slate-700">Foto Bukti Pengantaran</span>
+                <span id="delivery-proof-counter" class="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">0 / 3 Foto Wajib</span>
+            </div>
+
+            <input type="file" id="delivery-proof-file-input" accept="image/*" class="hidden" onchange="handleDeliveryProofFileSelected(this)">
+
+            <div id="delivery-proof-grid" class="grid grid-cols-3 gap-2.5 mt-2.5"></div>
+
+            <button type="button" id="btn-add-extra-proof" onclick="triggerDeliveryProofPick(-1)" class="mt-2.5 w-full py-2 rounded-xl border border-dashed border-emerald-400 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-700 font-bold text-xs flex items-center justify-center gap-1.5">
+                <i class="fas fa-plus text-[11px]"></i>
+                <span>Tambah Foto Tambahan (Opsional)</span>
+            </button>
+
+            <div class="mt-3">
+                <label for="delivery-proof-note" class="block text-[11px] font-bold text-slate-600 mb-1">Catatan Pengantaran (Opsional)</label>
+                <input type="text" id="delivery-proof-note" maxlength="140" placeholder="Misal: Paket diterima oleh keluarga / ditaruh di teras" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 text-xs text-slate-800 outline-none">
+            </div>
+
+            <div class="mt-4 flex gap-2">
+                <button type="button" id="btn-cancel-delivery-proof" onclick="closeDeliveryProofModal()" class="px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs shrink-0">Batal</button>
+                <button type="button" id="btn-submit-delivery-proof" disabled onclick="confirmDeliveryProofAndComplete()" class="flex-1 py-3 px-4 rounded-2xl bg-slate-200 text-slate-500 font-extrabold text-xs flex items-center justify-center gap-2 cursor-not-allowed transition">
+                    <i class="fas fa-camera"></i>
+                    <span>Lengkapi Minimal 3 Foto (0/3)</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <script>
         window.syncFloatingCsVisibility = function() {
             const csBtn = document.getElementById('btn-cs-float');
@@ -1299,7 +1364,8 @@
             const detailOpen = !document.getElementById('modal-active-detail')?.classList.contains('hidden');
             const chatOpen = !document.getElementById('modal-chat-drawer')?.classList.contains('hidden');
             const callOpen = !document.getElementById('modal-voice-call')?.classList.contains('hidden');
-            csBtn.classList.toggle('hidden', detailOpen || chatOpen || callOpen);
+            const proofOpen = !document.getElementById('modal-delivery-proof')?.classList.contains('hidden');
+            csBtn.classList.toggle('hidden', detailOpen || chatOpen || callOpen || proofOpen);
         };
         window.openModal = function(id) {
             const el = document.getElementById(id);
@@ -1618,6 +1684,7 @@
                 return true;
             }
             const modalOrder = [
+                'modal-delivery-proof',
                 'modal-chat-image-zoom',
                 'modal-broadcast',
                 'modal-trx-detail',
@@ -3295,6 +3362,7 @@
                 'modal-order-form',
                 'modal-cs',
                 'modal-dialog',
+                'modal-delivery-proof',
                 'modal-chat-image-zoom',
                 'modal-passenger-auth',
                 'modal-driver-auth',
@@ -3954,7 +4022,7 @@
             } catch (_) {}
         };
 
-        function saveSessionState() { window.persistFullAppState(); }
+        function saveSessionState() { window.persistFullAppState(); if (typeof syncActiveTransactionLockUI === 'function') syncActiveTransactionLockUI(); }
 
         function applyParsedSession(parsed) {
             if (!parsed || !parsed.role || !parsed.userData) return false;
@@ -4691,11 +4759,16 @@
         }
 
         function syncActiveTransactionLockUI() {
-            const locked = appState.role === 'passenger' && hasOngoingOrderTransaction();
+            const hasActiveTx = hasOngoingOrderTransaction();
+            const locked = appState.role === 'passenger' && hasActiveTx;
             const lockBanner = document.getElementById('pax-active-lock-banner');
             const serviceGrid = document.getElementById('pax-service-grid');
             if (lockBanner) lockBanner.classList.toggle('hidden', !locked);
             if (serviceGrid) serviceGrid.classList.toggle('opacity-60', locked);
+            const paxFooter = document.getElementById('pax-brand-footer');
+            const drvFooter = document.getElementById('drv-brand-footer');
+            if (paxFooter) paxFooter.classList.toggle('hidden', hasActiveTx);
+            if (drvFooter) drvFooter.classList.toggle('hidden', hasActiveTx);
         }
 
         let isSubmittingPassengerOrder = false;
@@ -6798,6 +6871,284 @@
         };
 
         let isCompletingSwipeAction = false;
+        let deliveryProofOrderRef = null;
+        let deliveryProofPhotos = [];
+        let deliveryProofTargetSlot = -1;
+        let deliveryProofSubmitting = false;
+
+        function isDeliveryOrderService(order) {
+            return Boolean(order && String(order.serviceType || '').trim().toLowerCase() === 'delivery');
+        }
+
+        function resetDriverSwipeVisual(order) {
+            const thumb = document.getElementById('swipe-thumb');
+            const track = document.getElementById('swipe-track');
+            const label = document.getElementById('swipe-label');
+            if (thumb) {
+                thumb.style.left = '4px';
+                thumb.innerHTML = '<i class="fas fa-angles-right text-lg"></i>';
+            }
+            if (track) track.style.width = '56px';
+            if (label) {
+                label.style.color = '#0f172a';
+                label.innerText = order && order.status === 'accepted' ? 'GESER: SUDAH SAMPAI JEMPUT >>' : 'GESER: SAMPAI TUJUAN & SELESAI >>';
+            }
+        }
+
+        function renderDeliveryProofGrid() {
+            const grid = document.getElementById('delivery-proof-grid');
+            const counter = document.getElementById('delivery-proof-counter');
+            const submitBtn = document.getElementById('btn-submit-delivery-proof');
+            const extraBtn = document.getElementById('btn-add-extra-proof');
+            if (!grid) return;
+
+            const filledCount = deliveryProofPhotos.filter(Boolean).length;
+            const displayCount = Math.max(3, deliveryProofPhotos.length);
+
+            let cardsHtml = '';
+            for (let i = 0; i < displayCount; i++) {
+                const item = deliveryProofPhotos[i];
+                if (item && item.dataUrl) {
+                    cardsHtml += `
+                        <div class="relative aspect-[4/5] rounded-2xl overflow-hidden border-2 border-emerald-500 bg-slate-900 shadow-sm">
+                            <img src="${item.dataUrl}" onclick="openChatImageZoom(this.src)" alt="Foto Bukti ${i + 1}" class="w-full h-full object-cover cursor-pointer">
+                            <span class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-slate-950/80 text-white text-[9px] font-extrabold">Foto ${i + 1}</span>
+                            <button type="button" onclick="event.stopPropagation(); removeDeliveryProofPhoto(${i})" aria-label="Hapus foto ${i + 1}" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[10px] flex items-center justify-center shadow">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    `;
+                } else {
+                    const reqTag = i < 3 ? 'Wajib' : 'Tambahan';
+                    cardsHtml += `
+                        <button type="button" onclick="triggerDeliveryProofPick(${i})" class="aspect-[4/5] rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50/70 hover:bg-amber-100 flex flex-col items-center justify-center p-2 text-center gap-1.5 transition">
+                            <div class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-sm">
+                                <i class="fas fa-camera text-sm"></i>
+                            </div>
+                            <span class="text-[11px] font-extrabold text-amber-950 leading-tight">Foto ${i + 1}</span>
+                            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-white text-amber-700 border border-amber-200">${reqTag}</span>
+                        </button>
+                    `;
+                }
+            }
+            grid.innerHTML = cardsHtml;
+
+            if (counter) {
+                if (filledCount >= 3) {
+                    counter.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300';
+                    counter.innerText = `${filledCount} / 3 Foto Siap Dikirim ✓`;
+                } else {
+                    counter.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
+                    counter.innerText = `${filledCount} / 3 Foto Wajib`;
+                }
+            }
+
+            if (extraBtn) {
+                extraBtn.classList.toggle('hidden', filledCount < 3 || displayCount >= 6);
+            }
+
+            if (submitBtn) {
+                if (deliveryProofSubmitting) {
+                    submitBtn.disabled = true;
+                    submitBtn.className = 'flex-1 py-3 px-4 rounded-2xl bg-emerald-600 text-white font-extrabold text-xs flex items-center justify-center gap-2 opacity-80 cursor-wait';
+                    submitBtn.innerHTML = `<i class="fas fa-circle-notch fa-spin"></i><span>Mengirim ${filledCount} Foto & Menyelesaikan...</span>`;
+                } else if (filledCount >= 3) {
+                    submitBtn.disabled = false;
+                    submitBtn.className = 'flex-1 py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition';
+                    submitBtn.innerHTML = `<i class="fas fa-paper-plane"></i><span>Kirim ${filledCount} Foto & Selesaikan</span>`;
+                } else {
+                    submitBtn.disabled = true;
+                    submitBtn.className = 'flex-1 py-3 px-4 rounded-2xl bg-slate-200 text-slate-500 font-extrabold text-xs flex items-center justify-center gap-2 cursor-not-allowed';
+                    submitBtn.innerHTML = `<i class="fas fa-camera"></i><span>Lengkapi Minimal 3 Foto (${filledCount}/3)</span>`;
+                }
+            }
+        }
+
+        window.openDeliveryProofModal = (order) => {
+            deliveryProofOrderRef = order || appState.activeOrderData;
+            deliveryProofPhotos = [];
+            deliveryProofTargetSlot = -1;
+            deliveryProofSubmitting = false;
+            const noteEl = document.getElementById('delivery-proof-note');
+            if (noteEl) noteEl.value = '';
+            const fileEl = document.getElementById('delivery-proof-file-input');
+            if (fileEl) fileEl.value = '';
+            const subEl = document.getElementById('delivery-proof-subtitle');
+            if (subEl && deliveryProofOrderRef) {
+                subEl.innerText = `Order ${deliveryProofOrderRef.trxId} · ${deliveryProofOrderRef.paxName || 'Customer'}`;
+            }
+            renderDeliveryProofGrid();
+            openModal('modal-delivery-proof');
+        };
+
+        window.closeDeliveryProofModal = () => {
+            if (deliveryProofSubmitting) return;
+            closeModal('modal-delivery-proof');
+            deliveryProofOrderRef = null;
+            deliveryProofPhotos = [];
+            deliveryProofTargetSlot = -1;
+        };
+
+        window.triggerDeliveryProofPick = (slotIdx = -1) => {
+            if (deliveryProofSubmitting) return;
+            const fileEl = document.getElementById('delivery-proof-file-input');
+            if (!fileEl) return;
+            deliveryProofTargetSlot = slotIdx;
+            fileEl.value = '';
+            fileEl.click();
+        };
+
+        window.removeDeliveryProofPhoto = (idx) => {
+            if (deliveryProofSubmitting) return;
+            if (idx >= 0 && idx < deliveryProofPhotos.length) {
+                deliveryProofPhotos.splice(idx, 1);
+                renderDeliveryProofGrid();
+            }
+        };
+
+        window.handleDeliveryProofFileSelected = async (inputEl) => {
+            const file = inputEl && inputEl.files && inputEl.files[0];
+            if (!file) return;
+            if (file.type && !file.type.startsWith('image/')) {
+                inputEl.value = '';
+                return showDialog('Format Tidak Valid', 'Harap pilih file gambar/foto dari galeri Anda.', 'error');
+            }
+            try {
+                const compressedUrl = await compressImageToDataUrl(file, 720, 0.7);
+                const photoObj = { dataUrl: compressedUrl, name: file.name || 'bukti.jpg' };
+                if (deliveryProofTargetSlot >= 0 && deliveryProofTargetSlot < deliveryProofPhotos.length) {
+                    deliveryProofPhotos[deliveryProofTargetSlot] = photoObj;
+                } else if (deliveryProofTargetSlot >= 0 && deliveryProofTargetSlot < 3) {
+                    while (deliveryProofPhotos.length < deliveryProofTargetSlot) {
+                        deliveryProofPhotos.push(null);
+                    }
+                    deliveryProofPhotos[deliveryProofTargetSlot] = photoObj;
+                    deliveryProofPhotos = deliveryProofPhotos.filter(Boolean);
+                } else {
+                    if (deliveryProofPhotos.length < 6) {
+                        deliveryProofPhotos.push(photoObj);
+                    }
+                }
+                renderDeliveryProofGrid();
+            } catch (err) {
+                showDialog('Gagal Memproses Foto', `Foto tidak dapat dibaca: ${err?.message || 'Coba pilih foto lain.'}`, 'error');
+            } finally {
+                inputEl.value = '';
+                deliveryProofTargetSlot = -1;
+            }
+        };
+
+        async function finalizeDriverOrderCompletion(order) {
+            const fareVal = Number(order.fare || 0);
+            const newBalance = Math.max(0, (appState.userData.balance || 0) - 1500);
+            const isDelivery = isDeliveryOrderService(order);
+            const updatePayload = isDelivery
+                ? { status: 'completed', completedAt: Date.now(), deliveryProofSent: true, deliveryProofCount: deliveryProofPhotos.filter(Boolean).length }
+                : { status: 'completed', completedAt: Date.now() };
+            await getPublicDoc('orders', order.trxId).update(updatePayload);
+            await getPublicDoc('drivers', appState.userData.id).update({ balance: newBalance, isOnline: newBalance >= 1500 ? appState.userData.isOnline : false });
+            resolvePartnerFcmToken(order, 'pax').then(paxToken => {
+                if (paxToken) {
+                    sendNativeFcmPush(
+                        paxToken,
+                        isDelivery ? 'Paket Delivery Selesai Diantar' : 'Perjalanan Selesai',
+                        isDelivery
+                            ? `Driver telah mengirim bukti pengantaran ke chat & menyelesaikan order. Siapkan pembayaran Rp ${formatRupiah(fareVal)}.`
+                            : `Terima kasih! Siapkan pembayaran Rp ${formatRupiah(fareVal)} kepada driver.`,
+                        'order_completed',
+                        order.trxId
+                    );
+                }
+            });
+            if (unsubGlobalActiveChat) { unsubGlobalActiveChat(); unsubGlobalActiveChat = null; }
+            stopPartnerLiveLocationListener();
+            appState.userData.balance = newBalance;
+            if (newBalance < 1500) {
+                appState.userData.isOnline = false;
+                updateDriverUI(appState.userData);
+            }
+            appState.activeOrderId = null; appState.activeOrderData = null;
+            saveSessionState();
+            syncActiveTransactionLockUI();
+            document.getElementById('active-order-drawer').classList.add('hidden');
+            closeModal('modal-active-detail');
+            syncFloatingCsVisibility();
+            showDialog(
+                'Orderan Selesai — Tagih Ongkos!',
+                `${isDelivery ? 'Pengantaran Delivery' : 'Perjalanan'} dengan ${order.paxName || 'Penumpang'} selesai! Jangan lupa tagih ongkos sesuai tawaran sebesar Rp ${formatRupiah(fareVal)} kepada ${isDelivery ? 'pelanggan' : 'penumpang'}.\n\nSaldo Anda otomatis terpotong Rp 1.500 (Sisa Saldo: Rp ${formatRupiah(newBalance)}).`,
+                'info',
+                null,
+                'Ya, Lanjutkan',
+                { label: isDelivery ? 'Tagih Ongkos Delivery' : 'Tagih Ongkos ke Penumpang', value: `Rp ${formatRupiah(fareVal)}` }
+            );
+        }
+
+        window.confirmDeliveryProofAndComplete = async () => {
+            if (deliveryProofSubmitting) return;
+            const validPhotos = deliveryProofPhotos.filter(p => p && p.dataUrl);
+            if (validPhotos.length < 3) {
+                return showDialog('Foto Belum Lengkap', 'Harap unggah minimal 3 foto bukti pengantaran terlebih dahulu.', 'error');
+            }
+            const order = deliveryProofOrderRef || appState.activeOrderData;
+            if (!order || !order.trxId) {
+                closeDeliveryProofModal();
+                return showDialog('Order Tidak Ditemukan', 'Data order aktif sudah tidak tersedia.', 'error');
+            }
+
+            deliveryProofSubmitting = true;
+            const closeBtn = document.getElementById('btn-close-delivery-proof');
+            const cancelBtn = document.getElementById('btn-cancel-delivery-proof');
+            if (closeBtn) closeBtn.disabled = true;
+            if (cancelBtn) cancelBtn.disabled = true;
+            renderDeliveryProofGrid();
+
+            try {
+                await ensureFirebaseAuth();
+                const noteRaw = (document.getElementById('delivery-proof-note')?.value || '').trim();
+                const cleanNote = noteRaw ? sanitizeChatMessage(noteRaw) : '';
+                const baseTs = Date.now();
+                const msgsCol = getPublicDoc('orders', order.trxId).collection('messages');
+
+                for (let i = 0; i < validPhotos.length; i++) {
+                    const caption = i === 0 && cleanNote
+                        ? `📦 Bukti Pengantaran Delivery (${i + 1}/${validPhotos.length}): ${cleanNote}`
+                        : `📦 Bukti Pengantaran Delivery (Foto ${i + 1}/${validPhotos.length})`;
+                    await msgsCol.add({
+                        senderId: appState.userData.id,
+                        senderName: appState.userData.name,
+                        text: caption,
+                        imageData: validPhotos[i].dataUrl,
+                        timestamp: baseTs + i
+                    });
+                }
+
+                resolvePartnerFcmToken(order, 'pax').then(paxToken => {
+                    if (paxToken) {
+                        sendNativeFcmPush(
+                            paxToken,
+                            `Bukti Pengantaran dari ${appState.userData?.name || 'Driver'}`,
+                            `Mengirim ${validPhotos.length} foto bukti pengantaran di chat`,
+                            'chat',
+                            order.trxId
+                        );
+                    }
+                });
+
+                deliveryProofSubmitting = false;
+                closeModal('modal-delivery-proof');
+                await finalizeDriverOrderCompletion(order);
+                deliveryProofOrderRef = null;
+                deliveryProofPhotos = [];
+                triggerFeedback('notify');
+            } catch (err) {
+                deliveryProofSubmitting = false;
+                renderDeliveryProofGrid();
+                showDialog('Gagal Mengirim Bukti Foto', `Terjadi kendala saat mengirim foto ke chat: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
+            } finally {
+                if (closeBtn) closeBtn.disabled = false;
+                if (cancelBtn) cancelBtn.disabled = false;
+            }
+        };
 
         function setupDriverSwipeAction(order) {
             const container = document.getElementById('swipe-container'), thumb = document.getElementById('swipe-thumb'), track = document.getElementById('swipe-track'), label = document.getElementById('swipe-label');
@@ -6844,6 +7195,12 @@
 
         async function handleDriverSwipeComplete(order) {
             if (isCompletingSwipeAction) return;
+            if (order.status === 'arrived' && isDeliveryOrderService(order)) {
+                resetDriverSwipeVisual(order);
+                triggerFeedback('notify');
+                openDeliveryProofModal(order);
+                return;
+            }
             isCompletingSwipeAction = true;
             const thumb = document.getElementById('swipe-thumb');
             const track = document.getElementById('swipe-track');
@@ -6869,50 +7226,10 @@
                         }
                     });
                 } else if (order.status === 'arrived') {
-                    const fareVal = Number(order.fare || 0);
-                    const newBalance = Math.max(0, (appState.userData.balance || 0) - 1500);
-                    await getPublicDoc('orders', order.trxId).update({ status: 'completed', completedAt: Date.now() });
-                    await getPublicDoc('drivers', appState.userData.id).update({ balance: newBalance, isOnline: newBalance >= 1500 ? appState.userData.isOnline : false });
-                    resolvePartnerFcmToken(order, 'pax').then(paxToken => {
-                        if (paxToken) {
-                            sendNativeFcmPush(
-                                paxToken,
-                                'Perjalanan Selesai',
-                                `Terima kasih! Siapkan pembayaran Rp ${formatRupiah(fareVal)} kepada driver.`,
-                                'order_completed',
-                                order.trxId
-                            );
-                        }
-                    });
-                    if (unsubGlobalActiveChat) { unsubGlobalActiveChat(); unsubGlobalActiveChat = null; }
-                    stopPartnerLiveLocationListener();
-                    appState.userData.balance = newBalance;
-                    if (newBalance < 1500) {
-                        appState.userData.isOnline = false;
-                        updateDriverUI(appState.userData);
-                    }
-                    appState.activeOrderId = null; appState.activeOrderData = null;
-                    saveSessionState();
-                    syncActiveTransactionLockUI();
-                    document.getElementById('active-order-drawer').classList.add('hidden');
-                    closeModal('modal-active-detail');
-                    syncFloatingCsVisibility();
-                    showDialog(
-                        'Orderan Selesai — Tagih Ongkos!',
-                        `Perjalanan dengan ${order.paxName || 'Penumpang'} selesai! Jangan lupa tagih ongkos sesuai tawaran sebesar Rp ${formatRupiah(fareVal)} kepada penumpang.\n\nSaldo Anda otomatis terpotong Rp 1.500 (Sisa Saldo: Rp ${formatRupiah(newBalance)}).`,
-                        'info',
-                        null,
-                        'Ya, Lanjutkan',
-                        { label: 'Tagih Ongkos ke Penumpang', value: `Rp ${formatRupiah(fareVal)}` }
-                    );
+                    await finalizeDriverOrderCompletion(order);
                 }
             } catch (err) {
-                if (thumb) thumb.style.left = '4px';
-                if (track) track.style.width = '56px';
-                if (label) {
-                    label.style.color = '#0f172a';
-                    label.innerText = order.status === 'accepted' ? 'GESER: SUDAH SAMPAI JEMPUT >>' : 'GESER: SAMPAI TUJUAN & SELESAI >>';
-                }
+                resetDriverSwipeVisual(order);
                 showDialog('Gagal Memperbarui Status', `Periksa koneksi internet Anda: ${err.message || 'Gagal terhubung ke server.'}`, 'error');
             } finally {
                 isCompletingSwipeAction = false;

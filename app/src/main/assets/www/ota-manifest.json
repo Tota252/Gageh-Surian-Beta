@@ -1,7 +1,7 @@
 {
-  "version": "1.0.2",
+  "version": "1.0.3",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
   "title": "Pembaruan Fitur Terpasang",
-  "message": "Ikon pengaturan baru, menu Aktivitas & riwayat Chat bergambar di dashboard Gageh Surian sudah aktif."
+  "message": "Menu Aktivitas & Chat kini rapi di Pengaturan sebagai daftar kartu, dengan foto langsung tampil di riwayat chat."
 }

@@ -346,30 +346,7 @@
                 </div>
             </div>
 
-            <div class="px-6 mt-4 animate-card-enter" style="animation-delay: 0.04s;">
-                <div class="grid grid-cols-2 gap-3">
-                    <button type="button" id="btn-pax-menu-activity" onclick="openActivityMenu(this)" class="bg-white hover:bg-emerald-50/70 rounded-2xl p-3.5 shadow-sm border border-slate-200 hover:border-emerald-300 flex items-center gap-3 text-left transition active:scale-95">
-                        <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-base shrink-0">
-                            <i class="fas fa-clock-rotate-left"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="font-extrabold text-sm text-slate-800 leading-tight">Aktivitas</p>
-                            <p class="text-[10px] text-slate-500 truncate mt-0.5">Semua transaksi</p>
-                        </div>
-                    </button>
-                    <button type="button" id="btn-pax-menu-chat" onclick="openChatMenu(this)" class="bg-white hover:bg-sky-50/70 rounded-2xl p-3.5 shadow-sm border border-slate-200 hover:border-sky-300 flex items-center gap-3 text-left transition active:scale-95">
-                        <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center text-base shrink-0">
-                            <i class="fas fa-comments"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="font-extrabold text-sm text-slate-800 leading-tight">Chat</p>
-                            <p class="text-[10px] text-slate-500 truncate mt-0.5">Riwayat & foto</p>
-                        </div>
-                    </button>
-                </div>
-            </div>
-
-            <div class="px-6 mt-4 animate-card-enter" style="animation-delay: 0.08s;">
+            <div class="px-6 mt-5 animate-card-enter" style="animation-delay: 0.08s;">
                 <div class="bg-gradient-to-r from-teal-800 to-emerald-900 rounded-3xl p-5 text-white shadow-md flex items-center justify-between">
                     <div>
                         <span class="bg-amber-400 text-slate-950 text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase">Bebas Nego</span>
@@ -442,29 +419,6 @@
                             <i class="fas fa-circle-notch fa-spin"></i>
                         </span>
                     </label>
-                </div>
-            </div>
-
-            <div class="px-6 mt-4 animate-card-enter" style="animation-delay: 0.04s;">
-                <div class="grid grid-cols-2 gap-3">
-                    <button type="button" id="btn-drv-menu-activity" onclick="openActivityMenu(this)" class="bg-white hover:bg-emerald-50/70 rounded-2xl p-3.5 shadow-sm border border-slate-200 hover:border-emerald-300 flex items-center gap-3 text-left transition active:scale-95">
-                        <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-base shrink-0">
-                            <i class="fas fa-clock-rotate-left"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="font-extrabold text-sm text-slate-800 leading-tight">Aktivitas</p>
-                            <p class="text-[10px] text-slate-500 truncate mt-0.5">Semua transaksi</p>
-                        </div>
-                    </button>
-                    <button type="button" id="btn-drv-menu-chat" onclick="openChatMenu(this)" class="bg-white hover:bg-sky-50/70 rounded-2xl p-3.5 shadow-sm border border-slate-200 hover:border-sky-300 flex items-center gap-3 text-left transition active:scale-95">
-                        <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center text-base shrink-0">
-                            <i class="fas fa-comments"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="font-extrabold text-sm text-slate-800 leading-tight">Chat</p>
-                            <p class="text-[10px] text-slate-500 truncate mt-0.5">Riwayat & foto</p>
-                        </div>
-                    </button>
                 </div>
             </div>
 
@@ -1105,25 +1059,21 @@
                 <span id="bg-battery-badge" class="shrink-0 text-[10px] font-extrabold px-2 py-1 rounded-full bg-amber-100 text-amber-800">Atur</span>
             </button>
 
-            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Menu Aktivitas & Chat</h4>
-            <div class="grid grid-cols-2 gap-2.5">
-                <button type="button" onclick="closeModal('modal-account-history'); openActivityMenu();" class="p-3.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-left transition flex items-center gap-2.5">
-                    <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                        <i class="fas fa-clock-rotate-left text-sm"></i>
-                    </div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Menu Lainnya</h4>
+            <div class="space-y-2.5">
+                <button type="button" id="btn-settings-menu-activity" onclick="closeModal('modal-account-history'); openActivityMenu();" class="w-full px-4 py-3.5 rounded-2xl bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200 text-left transition flex items-center justify-between gap-3">
                     <div class="min-w-0">
-                        <p class="text-xs font-extrabold text-slate-800">Aktivitas</p>
-                        <p class="text-[10px] text-slate-500 truncate">Semua transaksi</p>
+                        <p class="text-sm font-extrabold text-slate-900 leading-tight">Aktivitas</p>
+                        <p class="text-[11px] text-slate-500 truncate mt-0.5">Seluruh aktivitas transaksi Anda</p>
                     </div>
+                    <i class="fas fa-chevron-right text-xs text-emerald-600 shrink-0"></i>
                 </button>
-                <button type="button" onclick="closeModal('modal-account-history'); openChatMenu();" class="p-3.5 rounded-2xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-left transition flex items-center gap-2.5">
-                    <div class="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
-                        <i class="fas fa-comments text-sm"></i>
-                    </div>
+                <button type="button" id="btn-settings-menu-chat" onclick="closeModal('modal-account-history'); openChatMenu();" class="w-full px-4 py-3.5 rounded-2xl bg-sky-50/70 hover:bg-sky-100/80 border border-sky-200 text-left transition flex items-center justify-between gap-3">
                     <div class="min-w-0">
-                        <p class="text-xs font-extrabold text-slate-800">Chat</p>
-                        <p class="text-[10px] text-slate-500 truncate">Riwayat & foto</p>
+                        <p class="text-sm font-extrabold text-slate-900 leading-tight">Chat</p>
+                        <p class="text-[11px] text-slate-500 truncate mt-0.5">Daftar akun & riwayat chat beserta foto</p>
                     </div>
+                    <i class="fas fa-chevron-right text-xs text-sky-600 shrink-0"></i>
                 </button>
             </div>
         </div>
@@ -1212,16 +1162,7 @@
                 </button>
             </div>
 
-            <div class="px-4 pt-2.5 pb-2 border-b border-slate-100 flex items-center gap-2 bg-white">
-                <button type="button" id="btn-chat-tab-all" onclick="setChatHistoryPopupTab('all')" class="px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-sky-600 text-white transition">
-                    Riwayat Chat
-                </button>
-                <button type="button" id="btn-chat-tab-images" onclick="setChatHistoryPopupTab('images')" class="px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
-                    Gambar (0)
-                </button>
-            </div>
-
-            <div id="chat-popup-body" class="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50 min-h-[220px]">
+            <div id="chat-popup-body" class="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50 min-h-[240px]">
                 <p class="text-xs text-slate-400 text-center py-8">Memuat riwayat chat & gambar...</p>
             </div>
         </div>
@@ -7952,9 +7893,7 @@
         let chatPartnersCache = [];
         let activeChatPopupState = {
             partner: null,
-            tab: 'all',
             sessions: [],
-            allImages: [],
             loading: false,
             error: null
         };
@@ -8218,23 +8157,6 @@
             }).join('');
         };
 
-        window.setChatHistoryPopupTab = (tab) => {
-            activeChatPopupState.tab = tab === 'images' ? 'images' : 'all';
-            const btnAll = document.getElementById('btn-chat-tab-all');
-            const btnImg = document.getElementById('btn-chat-tab-images');
-            if (btnAll) {
-                btnAll.className = activeChatPopupState.tab === 'all'
-                    ? 'px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-sky-600 text-white transition'
-                    : 'px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
-            }
-            if (btnImg) {
-                btnImg.className = activeChatPopupState.tab === 'images'
-                    ? 'px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-sky-600 text-white transition'
-                    : 'px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
-            }
-            renderPartnerChatHistoryBody();
-        };
-
         function isSafeImageSrc(src) {
             return typeof src === 'string' && (src.startsWith('data:image/') || src.startsWith('https://'));
         }
@@ -8242,12 +8164,8 @@
         function renderPartnerChatHistoryBody() {
             const bodyEl = document.getElementById('chat-popup-body');
             if (!bodyEl) return;
-            const imgBtn = document.getElementById('btn-chat-tab-images');
-            if (imgBtn) {
-                imgBtn.innerText = `Gambar (${activeChatPopupState.allImages.length})`;
-            }
             if (activeChatPopupState.loading) {
-                bodyEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-10"><i class="fas fa-circle-notch fa-spin mr-1.5"></i>Memuat riwayat chat & gambar...</p>';
+                bodyEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-10"><i class="fas fa-circle-notch fa-spin mr-1.5"></i>Memuat riwayat chat & foto...</p>';
                 return;
             }
             if (activeChatPopupState.error) {
@@ -8255,30 +8173,9 @@
                 return;
             }
 
-            if (activeChatPopupState.tab === 'images') {
-                const imgs = activeChatPopupState.allImages;
-                if (imgs.length === 0) {
-                    bodyEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-10">Belum ada foto atau gambar dalam riwayat chat dengan akun ini.</p>';
-                    return;
-                }
-                bodyEl.innerHTML = `
-                    <div class="grid grid-cols-3 gap-2">
-                        ${imgs.map(img => `
-                            <div class="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-sm flex flex-col">
-                                <img src="${img.src}" onclick="openChatImageZoom(this.src)" alt="Gambar Chat" class="w-full aspect-square object-cover cursor-pointer">
-                                <div class="px-1.5 py-1 text-[9px] text-slate-500 truncate bg-white">
-                                    ${escapeHtml(img.senderLabel)} · ${new Date(img.timestamp || Date.now()).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })}
-                                </div>
-                            </div>
-                        `).join('')}
-                    </div>
-                `;
-                return;
-            }
-
             const nonEmptySessions = activeChatPopupState.sessions.filter(s => s.messages.length > 0);
             if (nonEmptySessions.length === 0) {
-                bodyEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-10">Belum ada riwayat chat atau gambar pada transaksi dengan akun ini.</p>';
+                bodyEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-10">Belum ada riwayat chat atau foto pada transaksi dengan akun ini.</p>';
                 return;
             }
 
@@ -8287,15 +8184,16 @@
                 const dateLabel = new Date(o.createdAt || Date.now()).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
                 const msgsHtml = session.messages.map(m => {
                     const isMine = m.senderId === appState.userData?.id;
-                    const imgHtml = isSafeImageSrc(m.imageData)
-                        ? `<img src="${m.imageData}" onclick="openChatImageZoom(this.src)" alt="Foto Chat" class="max-h-48 w-auto rounded-xl cursor-pointer object-cover ${m.text ? 'mb-1.5' : ''}">`
+                    const hasImage = isSafeImageSrc(m.imageData);
+                    const imgHtml = hasImage
+                        ? `<img src="${m.imageData}" onclick="openChatImageZoom(this.src)" alt="Foto Chat" class="max-h-56 w-full max-w-[240px] rounded-xl cursor-pointer object-cover ${m.text ? 'mb-1.5' : ''}">`
                         : '';
                     const textHtml = m.text ? `<p class="leading-relaxed break-words">${escapeHtml(m.text)}</p>` : '';
                     const timeStr = new Date(m.timestamp || Date.now()).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
                     return `
                         <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}">
                             <span class="text-[9px] font-bold text-slate-400 px-1 mb-0.5">${escapeHtml(isMine ? 'Anda' : (m.senderName || activeChatPopupState.partner?.partnerName || 'Partner'))}</span>
-                            <div class="max-w-[82%] ${isSafeImageSrc(m.imageData) && !m.text ? 'p-1.5' : 'px-3 py-2'} rounded-2xl text-xs shadow-sm ${isMine ? 'bg-emerald-600 text-white rounded-br-none' : 'bg-white text-slate-800 rounded-bl-none border border-slate-200'}">
+                            <div class="max-w-[82%] ${hasImage && !m.text ? 'p-1.5' : 'px-3 py-2'} rounded-2xl text-xs shadow-sm ${isMine ? 'bg-emerald-600 text-white rounded-br-none' : 'bg-white text-slate-800 rounded-bl-none border border-slate-200'}">
                                 ${imgHtml}${textHtml}
                             </div>
                             <span class="text-[9px] text-slate-400 mt-0.5 px-1">${timeStr}</span>
@@ -8335,13 +8233,11 @@
 
             activeChatPopupState = {
                 partner,
-                tab: 'all',
                 sessions: [],
-                allImages: [],
                 loading: true,
                 error: null
             };
-            setChatHistoryPopupTab('all');
+            renderPartnerChatHistoryBody();
             openModal('modal-chat-history-popup');
 
             try {
@@ -8351,7 +8247,6 @@
                     targetOrders.map(o => getPublicDoc('orders', o.trxId).collection('messages').get().catch(() => null))
                 );
                 const sessions = [];
-                const allImages = [];
                 snaps.forEach((snap, i) => {
                     const order = targetOrders[i];
                     const msgs = [];
@@ -8360,23 +8255,12 @@
                             const msg = d.data();
                             if (!msg) return;
                             msgs.push(msg);
-                            if (isSafeImageSrc(msg.imageData)) {
-                                const isMine = msg.senderId === appState.userData?.id;
-                                allImages.push({
-                                    src: msg.imageData,
-                                    timestamp: msg.timestamp || order.createdAt || 0,
-                                    senderLabel: isMine ? 'Anda' : (msg.senderName || partner.partnerName || 'Partner'),
-                                    trxId: order.trxId
-                                });
-                            }
                         });
                     }
                     msgs.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
                     sessions.push({ order, messages: msgs });
                 });
-                allImages.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
                 activeChatPopupState.sessions = sessions;
-                activeChatPopupState.allImages = allImages;
                 activeChatPopupState.loading = false;
                 renderPartnerChatHistoryBody();
             } catch (_) {

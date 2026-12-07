@@ -1569,6 +1569,15 @@
         </div>
     </div>
 
+    <!-- STARTUP BLUR + SPINNING LOADER OVERLAY -->
+    <div id="app-startup-loader" class="fixed inset-0 z-[99] bg-slate-950/55 backdrop-blur-md flex items-center justify-center p-6 transition-opacity duration-300">
+        <div class="bg-white/95 backdrop-blur-md rounded-3xl px-7 py-6 shadow-2xl border border-emerald-200 flex flex-col items-center text-center max-w-[260px] w-full animate-slide-up">
+            <div class="w-12 h-12 rounded-full border-4 border-emerald-200 border-t-emerald-600 animate-spin mb-3"></div>
+            <p class="text-sm font-extrabold text-slate-900">Menghubungkan Server</p>
+            <p class="text-[11px] text-slate-500 mt-1">Sinkronisasi data Gageh Surian...</p>
+        </div>
+    </div>
+
     <script>
         window.syncFloatingCsVisibility = function() {
             const csBtn = document.getElementById('btn-cs-float');
@@ -1819,7 +1828,8 @@
             uiState: { activeDetailOpen: false, scrollY: 0 }
         };
 
-        let unsubDriverDoc = null, unsubPassengerDoc = null, unsubDriverTopups = null, unsubOrders = null, unsubDriverAssignedOrders = null, unsubChats = null, unsubCalls = null, unsubGlobalActiveChat = null, unsubCallerCandidates = null, unsubCalleeCandidates = null, unsubBroadcasts = null, unsubAppConfigUpdate = null, unsubSettingsUpdate = null, unsubServerConfigsUpdate = null, unsubStatusNotifications = null, locationWatchId = null;
+        let unsubDriverDoc = null, unsubPassengerDoc = null, unsubDriverTopups = null, unsubOrders = null, unsubPassengerOrdersWatch = null, unsubDriverAssignedOrders = null, unsubChats = null, unsubCalls = null, unsubGlobalActiveChat = null, unsubCallerCandidates = null, unsubCalleeCandidates = null, unsubBroadcasts = null, unsubAppConfigUpdate = null, unsubSettingsUpdate = null, unsubServerConfigsUpdate = null, unsubStatusNotifications = null, locationWatchId = null;
+        let hasInitialFirebaseDriverSync = false;
         let currentWatchedCallTrxId = null;
         let lastBridgeSyncSig = '';
         let lastTelemetrySyncMs = 0;
@@ -2415,20 +2425,25 @@
                 { urls: 'stun:stun2.l.google.com:19302' },
                 { urls: 'stun:stun3.l.google.com:19302' },
                 { urls: 'stun:stun4.l.google.com:19302' },
+                { urls: 'stun:stun.cloudflare.com:3478' },
                 {
                     urls: [
                         'turn:openrelay.metered.ca:80',
+                        'turn:openrelay.metered.ca:80?transport=udp',
                         'turn:openrelay.metered.ca:443',
-                        'turn:openrelay.metered.ca:443?transport=tcp'
+                        'turn:openrelay.metered.ca:443?transport=tcp',
+                        'turns:openrelay.metered.ca:443?transport=tcp'
                     ],
                     username: 'openrelayproject',
                     credential: 'openrelayproject'
                 }
             ],
-            iceCandidatePoolSize: 10
+            iceCandidatePoolSize: 10,
+            bundlePolicy: 'max-bundle',
+            rtcpMuxPolicy: 'require'
         };
 
-        let peerConnection = null, localAudioStream = null, remoteAudioStream = null, callDurationTimer = null, callSeconds = 0, isMicMuted = false, isSpeakerLoud = true, currentCallRole = null, remoteOfferApplied = false, remoteAnswerApplied = false, pendingIceCandidates = [];
+        let peerConnection = null, localAudioStream = null, remoteAudioStream = null, callDurationTimer = null, callSeconds = 0, isMicMuted = false, isSpeakerLoud = true, currentCallRole = null, remoteOfferApplied = false, remoteAnswerApplied = false, pendingIceCandidates = [], activeCallSessionId = null, iceReconnectTimer = null, audioPlaybackRetryTimer = null, isAnsweringVoiceCall = false, lastHandledOfferUpdatedAt = 0;
 
         function generateRandomCode(length) {
             const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -3377,6 +3392,11 @@
                             appState.location.server = nextServer;
                             window.__appUserDataForCs = appState.userData;
                             if (role === 'driver') {
+                                hasInitialFirebaseDriverSync = true;
+                                if (isSafeImageSrc(d.formalPhoto)) {
+                                    driverPhotoCache.set(d.id, d.formalPhoto);
+                                    appState.userData.hasFormalPhotoCached = true;
+                                }
                                 setPersistentDriverBalance(d.id, Number(d.balance) || 0);
                                 updateDriverUI(appState.userData);
                                 saveSessionState();
@@ -3407,11 +3427,14 @@
                         appState.activeOrderData = liveActiveOrder;
                         if (role === 'passenger' && liveActiveOrder.status === 'searching') {
                             document.getElementById('pax-searching-box')?.classList.remove('hidden');
+                            listenPassengerOrders();
+                            startPassengerOfferWatchdog(liveActiveOrder);
                         } else {
                             document.getElementById('pax-searching-box')?.classList.add('hidden');
                             updateActiveDrawerUI(liveActiveOrder);
                             startGlobalActiveChatNotificationListener(liveActiveOrder.trxId);
                             listenIncomingCalls(liveActiveOrder.trxId);
+                            if (role === 'passenger') listenPassengerOrders();
                         }
                         syncActiveTransactionLockUI();
                     } else if (appState.activeOrderId) {
@@ -3441,7 +3464,12 @@
                         });
                         const forceUpdOpen = !document.getElementById('modal-force-update')?.classList.contains('hidden');
                         if (incomingCandidate && !forceUpdOpen) {
-                            if (!appState.incomingOrderData || appState.incomingOrderData.trxId !== incomingCandidate.trxId) {
+                            const prevInc = appState.incomingOrderData;
+                            const isSameOffer = prevInc &&
+                                prevInc.trxId === incomingCandidate.trxId &&
+                                Number(prevInc.offerSentAt || 0) === Number(incomingCandidate.offerSentAt || 0) &&
+                                Number(prevInc.offerRound || 0) === Number(incomingCandidate.offerRound || 0);
+                            if (!isSameOffer) {
                                 appState.incomingOrderData = incomingCandidate;
                                 showIncomingOrderPopup(incomingCandidate, false, false);
                             }
@@ -3619,12 +3647,13 @@
 
         function clearOfferDismissedLocally(order) {
             if (!order || !order.trxId) return;
-            const key = `${order.trxId}_${order.offerSentAt || 0}`;
+            const key = getOfferDismissKey(order);
+            const legacyKey = `${order.trxId}_${order.offerSentAt || 0}`;
             try {
                 const raw = localStorage.getItem(REJECTED_OFFERS_KEY);
                 const list = raw ? JSON.parse(raw) : [];
-                if (Array.isArray(list) && list.includes(key)) {
-                    localStorage.setItem(REJECTED_OFFERS_KEY, JSON.stringify(list.filter(k => k !== key)));
+                if (Array.isArray(list) && (list.includes(key) || list.includes(legacyKey))) {
+                    localStorage.setItem(REJECTED_OFFERS_KEY, JSON.stringify(list.filter(k => k !== key && k !== legacyKey)));
                 }
             } catch (_) {}
         }
@@ -4138,13 +4167,19 @@
 
         const REJECTED_OFFERS_KEY = 'GAGEH_REJECTED_OFFERS_V1';
 
+        function getOfferDismissKey(order) {
+            if (!order || !order.trxId) return '';
+            return `${order.trxId}_${order.offerRound || 0}_${order.offerSentAt || 0}`;
+        }
+
         function isOfferDismissedLocally(order) {
             if (!order || !order.trxId) return false;
-            const key = `${order.trxId}_${order.offerSentAt || 0}`;
+            const key = getOfferDismissKey(order);
+            const legacyKey = (!order.offerRound) ? `${order.trxId}_${order.offerSentAt || 0}` : null;
             try {
                 const raw = localStorage.getItem(REJECTED_OFFERS_KEY);
                 const list = raw ? JSON.parse(raw) : [];
-                return Array.isArray(list) && list.includes(key);
+                return Array.isArray(list) && (list.includes(key) || (legacyKey ? list.includes(legacyKey) : false));
             } catch (_) {
                 return false;
             }
@@ -4152,7 +4187,7 @@
 
         function markOfferDismissedLocally(order) {
             if (!order || !order.trxId) return;
-            const key = `${order.trxId}_${order.offerSentAt || 0}`;
+            const key = getOfferDismissKey(order);
             try {
                 const raw = localStorage.getItem(REJECTED_OFFERS_KEY);
                 const list = raw ? JSON.parse(raw) : [];
@@ -4216,6 +4251,12 @@
                 scrollY: window.scrollY || 0
             };
             const cleanUserData = { ...appState.userData };
+            if (appState.userData.id && isSafeImageSrc(appState.userData.formalPhoto)) {
+                driverPhotoCache.set(appState.userData.id, appState.userData.formalPhoto);
+                cleanUserData.hasFormalPhotoCached = true;
+            } else if (appState.userData.hasFormalPhotoCached) {
+                cleanUserData.hasFormalPhotoCached = true;
+            }
             if (cleanUserData.formalPhoto && cleanUserData.formalPhoto.length > 2048) {
                 cleanUserData.formalPhoto = '[CACHED_PHOTO]';
             }
@@ -4276,6 +4317,7 @@
 
         function applyParsedSession(parsed) {
             if (!parsed || !parsed.role || !parsed.userData) return false;
+            hasInitialFirebaseDriverSync = false;
             appState.role = parsed.role;
             appState.userData = {
                 ...parsed.userData,
@@ -4418,14 +4460,15 @@
         }
 
         function handleAccountDeletedByAdmin() {
+            hasInitialFirebaseDriverSync = false;
             clearSessionState();
             clearAccountSuspendedLock(false);
             if (typeof clearDriverActivationLocks === 'function') clearDriverActivationLocks();
             lastBridgeSyncSig = '';
             currentWatchedCallTrxId = null;
             appState.role = null; appState.userData = null; appState.activeOrderId = null; appState.activeOrderData = null;
-            [unsubDriverDoc, unsubPassengerDoc, unsubDriverTopups, unsubOrders, unsubDriverAssignedOrders, unsubChats, unsubGlobalActiveChat, unsubCalls].forEach(fn => { if (fn) fn(); });
-            unsubDriverDoc = unsubPassengerDoc = unsubDriverTopups = unsubOrders = unsubDriverAssignedOrders = unsubChats = unsubGlobalActiveChat = unsubCalls = null;
+            [unsubDriverDoc, unsubPassengerDoc, unsubDriverTopups, unsubOrders, unsubPassengerOrdersWatch, unsubDriverAssignedOrders, unsubChats, unsubGlobalActiveChat, unsubCalls].forEach(fn => { if (fn) fn(); });
+            unsubDriverDoc = unsubPassengerDoc = unsubDriverTopups = unsubOrders = unsubPassengerOrdersWatch = unsubDriverAssignedOrders = unsubChats = unsubGlobalActiveChat = unsubCalls = null;
             stopPartnerLiveLocationListener();
             ['modal-active-detail', 'modal-incoming-order', 'modal-voice-call', 'modal-topup', 'modal-account-history', 'modal-activity', 'modal-chat-contacts', 'modal-chat-history-popup', 'modal-order-form', 'modal-trx-detail', 'modal-cs', 'modal-driver-register-form', 'modal-driver-auth', 'modal-account-suspended', 'modal-driver-photo-required', 'modal-driver-pending-activation', 'modal-force-update'].forEach(id => closeModal(id));
             document.getElementById('active-order-drawer').classList.add('hidden');
@@ -5049,8 +5092,10 @@
             const recentlySaved = fromCacheRestore && appState.lastSavedAt && (Date.now() - appState.lastSavedAt) < 90000;
             if (!recentlySaved) syncAccountTelemetryToAdmin(true);
             if (appState.activeOrderId && appState.activeOrderData) {
-                if (appState.activeOrderData.status === 'searching') document.getElementById('pax-searching-box').classList.remove('hidden');
-                else if (['accepted', 'arrived'].includes(appState.activeOrderData.status)) {
+                if (appState.activeOrderData.status === 'searching') {
+                    document.getElementById('pax-searching-box').classList.remove('hidden');
+                    startPassengerOfferWatchdog(appState.activeOrderData);
+                } else if (['accepted', 'arrived'].includes(appState.activeOrderData.status)) {
                     updateActiveDrawerUI(appState.activeOrderData);
                     startGlobalActiveChatNotificationListener(appState.activeOrderId);
                     listenIncomingCalls(appState.activeOrderId);
@@ -5066,6 +5111,7 @@
             }
             listenPassengerDocDeletion();
             listenPassengerOrders();
+            listenPassengerReactivatedOrders();
             if (!appState.activeOrderId && db && appState.userData?.id) {
                 ensureFirebaseAuth().then(() => getPublicCol('orders').where('paxId', '==', appState.userData.id).get()).then((snap) => {
                     if (!snap || appState.activeOrderId) return;
@@ -5080,6 +5126,7 @@
                         saveSessionState();
                         if (found.status === 'searching') {
                             document.getElementById('pax-searching-box')?.classList.remove('hidden');
+                            startPassengerOfferWatchdog(found);
                         } else {
                             updateActiveDrawerUI(found);
                             startGlobalActiveChatNotificationListener(found.trxId);
@@ -5365,6 +5412,54 @@
             if (paxOfferWatchdogTimer) { clearInterval(paxOfferWatchdogTimer); paxOfferWatchdogTimer = null; }
         }
 
+        function listenPassengerReactivatedOrders() {
+            if (unsubPassengerOrdersWatch) { unsubPassengerOrdersWatch(); unsubPassengerOrdersWatch = null; }
+            if (!db || appState.role !== 'passenger' || !appState.userData?.id) return;
+            const paxId = appState.userData.id;
+            unsubPassengerOrdersWatch = getPublicCol('orders').where('paxId', '==', paxId).onSnapshot((snapshot) => {
+                if (isLoggingOut || appState.role !== 'passenger' || !appState.userData?.id) return;
+                if (appState.activeOrderId) return;
+                let liveOrder = null;
+                snapshot.forEach((docSnap) => {
+                    const o = docSnap.data();
+                    if (o && ['searching', 'accepted', 'arrived'].includes(o.status)) {
+                        const ts = Number(o.reactivatedByAdminAt || o.offerSentAt || o.createdAt || 0);
+                        const bestTs = liveOrder ? Number(liveOrder.reactivatedByAdminAt || liveOrder.offerSentAt || liveOrder.createdAt || 0) : -1;
+                        if (!liveOrder || ts >= bestTs) liveOrder = o;
+                    }
+                });
+                if (!liveOrder) return;
+                appState.activeOrderId = liveOrder.trxId;
+                appState.activeOrderData = liveOrder;
+                saveSessionState();
+                syncActiveTransactionLockUI();
+                if (liveOrder.status === 'searching') {
+                    document.getElementById('pax-searching-box')?.classList.remove('hidden');
+                    startPassengerOfferWatchdog(liveOrder);
+                    const reactKey = `pax-reactivated-${liveOrder.trxId}-${liveOrder.offerRound || liveOrder.reactivatedByAdminAt || liveOrder.offerSentAt || 0}`;
+                    if (liveOrder.reactivatedByAdminAt && !hasPersistentSeenEvent(reactKey)) {
+                        markPersistentSeenEvent(reactKey);
+                        triggerFeedback('notify');
+                        sendAndroidSystemNotification(
+                            'Orderan Diaktifkan Kembali',
+                            `Pesanan ${String(liveOrder.serviceType || '').toUpperCase()} Anda diaktifkan kembali oleh Admin Kontrol dan sedang menghubungi driver terdekat.`,
+                            reactKey,
+                            true,
+                            liveOrder
+                        );
+                    }
+                    const dlg = document.getElementById('modal-dialog');
+                    if (dlg && !dlg.classList.contains('hidden')) closeModal('modal-dialog');
+                } else {
+                    document.getElementById('pax-searching-box')?.classList.add('hidden');
+                    updateActiveDrawerUI(liveOrder);
+                    startGlobalActiveChatNotificationListener(liveOrder.trxId);
+                    listenIncomingCalls(liveOrder.trxId);
+                }
+                listenPassengerOrders();
+            }, (err) => console.error('Listener Passenger Reactivate Error:', err));
+        }
+
         function listenPassengerOrders() {
             if (unsubOrders) { unsubOrders(); unsubOrders = null; }
             if (!db || !appState.activeOrderId) return;
@@ -5387,6 +5482,7 @@
                 }
                 const order = docSnap.data();
                 const prevStatus = appState.activeOrderData?.status;
+                const roundTag = order.offerRound ? `-r${order.offerRound}` : '';
                 appState.activeOrderData = order;
                 saveSessionState();
                 if (order.status === 'searching') {
@@ -5399,7 +5495,7 @@
                     startGlobalActiveChatNotificationListener(order.trxId);
                     listenIncomingCalls(order.trxId);
                     if (prevStatus !== order.status) {
-                        const statusKey = `pax-status-${order.trxId}-${order.status}`;
+                        const statusKey = `pax-status-${order.trxId}-${order.status}${roundTag}`;
                         const alreadyNotified = hasPersistentSeenEvent(statusKey);
                         markPersistentSeenEvent(statusKey);
                         const notifTitle = order.status === 'accepted' ? 'Driver Ditemukan!' : 'Driver Sudah Sampai!';
@@ -5431,7 +5527,7 @@
                     saveSessionState();
                     syncActiveTransactionLockUI();
                     if (order.status === 'cancelled') {
-                        const cancelKey = `pax-cancel-${order.trxId}`;
+                        const cancelKey = `pax-cancel-${order.trxId}${roundTag}`;
                         const alreadyNotified = hasPersistentSeenEvent(cancelKey);
                         markPersistentSeenEvent(cancelKey);
                         const cancelMsg = order.cancelledBy === 'admin' ? 'Pesanan ini telah dibatalkan oleh Admin Kontrol.' : 'Driver membatalkan pesanan ini. Silakan lakukan pemesanan ulang.';
@@ -5441,7 +5537,7 @@
                         }
                         showDialog('Orderan Dibatalkan', cancelMsg, 'error');
                     } else if (order.status === 'no_driver') {
-                        const noDrvKey = `pax-nodrv-${order.trxId}`;
+                        const noDrvKey = `pax-nodrv-${order.trxId}${roundTag}`;
                         const alreadyNotified = hasPersistentSeenEvent(noDrvKey);
                         markPersistentSeenEvent(noDrvKey);
                         const noDrvMsg = 'Semua driver terdekat tidak merespons atau sedang sibuk. Silakan coba lagi atau naikkan tawaran ongkos.';
@@ -5451,7 +5547,7 @@
                         }
                         showDialog('Belum Ada Driver', noDrvMsg, 'error');
                     } else {
-                        const doneKey = `pax-done-${order.trxId}`;
+                        const doneKey = `pax-done-${order.trxId}${roundTag}`;
                         const alreadyNotified = hasPersistentSeenEvent(doneKey);
                         markPersistentSeenEvent(doneKey);
                         const doneMsg = `Terima kasih telah menggunakan Gageh Surian! Total ongkos: Rp ${formatRupiah(order.fare)}.`;
@@ -5500,8 +5596,19 @@
         let activeGoogleSignInResolver = null;
         let activeGoogleSignInTimeout = null;
 
+        function resolveDriverFormalPhotoSrc(driver) {
+            if (!driver) return '';
+            if (isSafeImageSrc(driver.formalPhoto)) return driver.formalPhoto;
+            if (driver.id && isSafeImageSrc(driverPhotoCache.get(driver.id))) return driverPhotoCache.get(driver.id);
+            return '';
+        }
+
         function hasDriverFormalPhoto(driver) {
-            return Boolean(driver && isSafeImageSrc(driver.formalPhoto));
+            if (!driver) return false;
+            if (isSafeImageSrc(driver.formalPhoto)) return true;
+            if (driver.formalPhoto === '[CACHED_PHOTO]' && driver.hasFormalPhotoCached) return true;
+            if (driver.id && isSafeImageSrc(driverPhotoCache.get(driver.id))) return true;
+            return false;
         }
 
         function isDriverActivatedByAdmin(driver) {
@@ -5589,6 +5696,13 @@
                 window.syncFloatingCsVisibility();
                 return false;
             }
+            if (!fromRealtimeUpdate && !hasInitialFirebaseDriverSync) {
+                document.getElementById('modal-driver-photo-required')?.classList.add('hidden');
+                document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
+                isDriverPendingActivationLocked = false;
+                window.syncFloatingCsVisibility();
+                return false;
+            }
             const wasPending = isDriverPendingActivationLocked;
             if (!hasDriverFormalPhoto(driver)) {
                 isDriverPendingActivationLocked = true;
@@ -5608,8 +5722,9 @@
                 const fallbackIcon = document.getElementById('pending-act-driver-fallback-icon');
                 const nameEl = document.getElementById('pending-act-driver-name');
                 const metaEl = document.getElementById('pending-act-driver-meta');
-                if (photoImg && isSafeImageSrc(driver.formalPhoto)) {
-                    photoImg.src = driver.formalPhoto;
+                const resolvedPhoto = resolveDriverFormalPhotoSrc(driver);
+                if (photoImg && isSafeImageSrc(resolvedPhoto)) {
+                    photoImg.src = resolvedPhoto;
                     photoImg.classList.remove('hidden');
                     fallbackIcon?.classList.add('hidden');
                 }
@@ -5999,13 +6114,14 @@
                         lastSeen: nowTs
                     };
                     await writeDriverDocSafe(appState.userData.id, updateData, true);
-                    appState.userData = { ...appState.userData, ...updateData };
+                    hasInitialFirebaseDriverSync = true;
+                    appState.userData = { ...appState.userData, ...updateData, hasFormalPhotoCached: true };
                     driverPhotoCache.set(appState.userData.id, pendingMissingDriverFormalPhotoDataUrl);
                     pendingMissingDriverFormalPhotoDataUrl = '';
                     pendingMissingDriverFormalPhotoFileName = '';
                     saveSessionState();
                     updateDriverUI(appState.userData);
-                    evaluateDriverActivationLock(appState.userData, false);
+                    evaluateDriverActivationLock(appState.userData, true);
                 } catch (err) {
                     showDialog('Gagal Menyimpan Foto', `Terjadi kendala saat menyimpan foto: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
                 }
@@ -6217,6 +6333,11 @@
                 } catch (_) {}
             }
 
+            hasInitialFirebaseDriverSync = true;
+            if (mergedDriver.id && isSafeImageSrc(mergedDriver.formalPhoto)) {
+                driverPhotoCache.set(mergedDriver.id, mergedDriver.formalPhoto);
+                mergedDriver.hasFormalPhotoCached = true;
+            }
             setPersistentDriverBalance(mergedDriver.id, Number(mergedDriver.balance) || 0);
             appState.role = 'driver';
             appState.userData = mergedDriver;
@@ -6498,12 +6619,20 @@
                 if (isLoggingOut) return;
                 if (!docSnap.exists) return handleAccountDeletedByAdmin();
                 const freshData = docSnap.data();
+                hasInitialFirebaseDriverSync = true;
+                if (freshData.id && isSafeImageSrc(freshData.formalPhoto)) {
+                    driverPhotoCache.set(freshData.id, freshData.formalPhoto);
+                }
                 const suspendedNow = isAccountSuspendedData(freshData);
                 if (!suspendedNow && (freshData.deletedByAdmin || freshData.status === 'deleted')) return handleAccountDeletedByAdmin();
                 const nextBalance = Number(freshData.balance) || 0;
                 const knownPrev = getPersistentDriverBalance(freshData.id, nextBalance);
                 const nextServer = freshData.server ? String(freshData.server).trim() : (appState.userData?.server || DEFAULT_ACCOUNT_SERVER);
-                appState.userData = { ...freshData, server: nextServer };
+                appState.userData = {
+                    ...freshData,
+                    server: nextServer,
+                    ...(isSafeImageSrc(freshData.formalPhoto) ? { hasFormalPhotoCached: true } : {})
+                };
                 window.__appUserDataForCs = appState.userData;
                 appState.location.server = nextServer;
                 if (suspendedNow) {
@@ -6582,7 +6711,7 @@
             const headerAvatarWrap = document.getElementById('drv-header-avatar-wrap');
             if (headerAvatarWrap) {
                 const iconClass = driver.vehicle === 'Cars' ? 'fas fa-car' : 'fas fa-motorcycle';
-                setAvatarElementMedia(headerAvatarWrap, driver.formalPhoto, `<i id="drv-vehicle-icon" class="${iconClass}"></i>`, true);
+                setAvatarElementMedia(headerAvatarWrap, resolveDriverFormalPhotoSrc(driver), `<i id="drv-vehicle-icon" class="${iconClass}"></i>`, true);
             }
             const toggle = document.getElementById('drv-online-toggle'), dot = document.getElementById('drv-status-dot'), title = document.getElementById('drv-status-title'), desc = document.getElementById('drv-status-desc'), radarOff = document.getElementById('drv-radar-offline'), radarOn = document.getElementById('drv-radar-online');
             if (driver.balance < 1500 && driver.isOnline) {
@@ -6609,6 +6738,10 @@
                 checkbox.checked = false;
                 showAccountSuspendedLock(appState.userData);
                 return;
+            }
+            if (wantOnline && !isDriverActivatedByAdmin(appState.userData) && !hasInitialFirebaseDriverSync) {
+                checkbox.checked = false;
+                return showDialog('Menghubungkan Server', 'Sedang menyinkronkan status aktivasi akun Anda dari server. Silakan coba sesaat lagi.', 'info');
             }
             if (wantOnline && (!hasDriverFormalPhoto(appState.userData) || !isDriverActivatedByAdmin(appState.userData))) {
                 checkbox.checked = false;
@@ -6710,8 +6843,9 @@
                         saveSessionState();
                         document.getElementById('active-order-drawer').classList.add('hidden');
                         closeModal('modal-active-detail');
+                        const drvRoundTag = order.offerRound ? `-r${order.offerRound}` : '';
                         triggerFeedback('notify');
-                        sendAndroidSystemNotification('Orderan Dibatalkan', 'Pesanan aktif Anda telah dibatalkan.', `drv-cancel-${order.trxId}`, true, order);
+                        sendAndroidSystemNotification('Orderan Dibatalkan', 'Pesanan aktif Anda telah dibatalkan.', `drv-cancel-${order.trxId}${drvRoundTag}`, true, order);
                         showDialog('Orderan Dibatalkan', 'Pesanan ini telah dibatalkan.', 'error');
                     }
                 });
@@ -6720,7 +6854,12 @@
                     const forceUpdOpen = !document.getElementById('modal-force-update')?.classList.contains('hidden');
                     if (order.status === 'searching' && order.targetDriverId === driverId && appState.userData.isOnline && !isAccountCurrentlySuspended && !forceUpdOpen && !activeOrderStillValid && !appState.activeOrderId && !isOfferDismissedLocally(order)) {
                         hasIncoming = true;
-                        if (!appState.incomingOrderData || appState.incomingOrderData.trxId !== order.trxId) {
+                        const prevInc = appState.incomingOrderData;
+                        const isSameOffer = prevInc &&
+                            prevInc.trxId === order.trxId &&
+                            Number(prevInc.offerSentAt || 0) === Number(order.offerSentAt || 0) &&
+                            Number(prevInc.offerRound || 0) === Number(order.offerRound || 0);
+                        if (!isSameOffer) {
                             appState.incomingOrderData = order;
                             showIncomingOrderPopup(order);
                         }
@@ -6885,8 +7024,9 @@
                         return showDialog('Orderan Tidak Tersedia', 'Orderan ini sudah diambil driver lain atau dibatalkan.', 'info');
                     }
                     const drvFcmToken = getNativeFcmToken();
-                    const drvFormalPhoto = isSafeImageSrc(appState.userData?.formalPhoto)
-                        ? appState.userData.formalPhoto
+                    const resolvedFormalPhoto = resolveDriverFormalPhotoSrc(appState.userData);
+                    const drvFormalPhoto = isSafeImageSrc(resolvedFormalPhoto)
+                        ? resolvedFormalPhoto
                         : (isSafeImageSrc(appState.userData?.photoUrl) ? appState.userData.photoUrl : '');
                     await getPublicDoc('orders', order.trxId).update({
                         status: 'accepted',
@@ -8241,7 +8381,8 @@
                     audio: {
                         echoCancellation: true,
                         noiseSuppression: true,
-                        autoGainControl: true
+                        autoGainControl: true,
+                        channelCount: 1
                     },
                     video: false
                 });
@@ -8253,9 +8394,87 @@
             }
         }
 
-        function unlockRemoteAudioElement() {
+        function optimizeOpusSdp(sdp) {
+            if (!sdp || typeof sdp !== 'string') return sdp;
+            try {
+                const lines = sdp.split(/\r\n/);
+                let opusPayload = null;
+                for (let i = 0; i < lines.length; i++) {
+                    const m = lines[i].match(/^a=rtpmap:(\d+)\s+opus\/48000/i);
+                    if (m) {
+                        opusPayload = m[1];
+                        break;
+                    }
+                }
+                if (!opusPayload) return sdp;
+                const wantedParams = {
+                    minptime: '10',
+                    useinbandfec: '1',
+                    usedtx: '1',
+                    stereo: '0',
+                    'sprop-stereo': '0',
+                    maxaveragebitrate: '22000',
+                    cbr: '0'
+                };
+                let fmtpIdx = -1;
+                for (let i = 0; i < lines.length; i++) {
+                    if (lines[i].startsWith(`a=fmtp:${opusPayload} `)) {
+                        fmtpIdx = i;
+                        break;
+                    }
+                }
+                if (fmtpIdx !== -1) {
+                    const existing = lines[fmtpIdx].slice(`a=fmtp:${opusPayload} `.length);
+                    const kvMap = {};
+                    existing.split(';').forEach((part) => {
+                        const p = part.trim();
+                        if (!p) return;
+                        const eq = p.indexOf('=');
+                        if (eq > 0) kvMap[p.slice(0, eq).trim()] = p.slice(eq + 1).trim();
+                    });
+                    Object.assign(kvMap, wantedParams);
+                    const merged = Object.entries(kvMap).map(([k, v]) => `${k}=${v}`).join(';');
+                    lines[fmtpIdx] = `a=fmtp:${opusPayload} ${merged}`;
+                } else {
+                    const rtpmapIdx = lines.findIndex(l => l.startsWith(`a=rtpmap:${opusPayload} `));
+                    if (rtpmapIdx !== -1) {
+                        const merged = Object.entries(wantedParams).map(([k, v]) => `${k}=${v}`).join(';');
+                        lines.splice(rtpmapIdx + 1, 0, `a=fmtp:${opusPayload} ${merged}`);
+                    }
+                }
+                const audioIdx = lines.findIndex(l => l.startsWith('m=audio '));
+                if (audioIdx !== -1) {
+                    const hasBw = lines.slice(audioIdx + 1, audioIdx + 8).some(l => l.startsWith('b=AS:'));
+                    if (!hasBw) {
+                        const cIdx = lines.findIndex((l, idx) => idx > audioIdx && idx < audioIdx + 6 && l.startsWith('c='));
+                        lines.splice((cIdx !== -1 ? cIdx : audioIdx) + 1, 0, 'b=AS:28');
+                    }
+                }
+                return lines.join('\r\n');
+            } catch (_) {
+                return sdp;
+            }
+        }
+
+        async function applySenderWeakNetworkTuning(pc) {
+            if (!pc || typeof pc.getSenders !== 'function') return;
+            for (const sender of pc.getSenders()) {
+                if (!sender || !sender.track || sender.track.kind !== 'audio') continue;
+                if (typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') continue;
+                try {
+                    const params = sender.getParameters();
+                    if (params && Array.isArray(params.encodings) && params.encodings.length > 0) {
+                        params.encodings[0].maxBitrate = 24000;
+                        await sender.setParameters(params);
+                    }
+                } catch (_) {}
+            }
+        }
+
+        function ensureRemoteAudioPlaying() {
             const remoteAudioEl = document.getElementById('remote-voice-audio');
-            if (!remoteAudioEl) return;
+            if (!remoteAudioEl || !remoteAudioEl.srcObject) return;
+            unlockWebAudio();
             remoteAudioEl.muted = false;
             remoteAudioEl.volume = 1.0;
             const playPromise = remoteAudioEl.play();
@@ -8264,13 +8483,61 @@
             }
         }
 
+        function attachAndPlayRemoteAudio(stream = null, forceReplace = false) {
+            const remoteAudioEl = document.getElementById('remote-voice-audio');
+            if (!remoteAudioEl) return;
+            if (stream && (forceReplace || !remoteAudioEl.srcObject || (stream.getAudioTracks && stream.getAudioTracks().length > 0))) {
+                if (remoteAudioEl.srcObject !== stream) {
+                    remoteAudioEl.srcObject = stream;
+                }
+            } else if (!remoteAudioEl.srcObject && remoteAudioStream) {
+                remoteAudioEl.srcObject = remoteAudioStream;
+            }
+            if (hasNativeAndroidBridge() && typeof window.AndroidBridge.setCallAudioMode === 'function') {
+                window.AndroidBridge.setCallAudioMode(true, isSpeakerLoud);
+            }
+            ensureRemoteAudioPlaying();
+            if (audioPlaybackRetryTimer) { clearInterval(audioPlaybackRetryTimer); audioPlaybackRetryTimer = null; }
+            let attempts = 0;
+            audioPlaybackRetryTimer = setInterval(() => {
+                attempts++;
+                if (!peerConnection || attempts > 10) {
+                    clearInterval(audioPlaybackRetryTimer);
+                    audioPlaybackRetryTimer = null;
+                    return;
+                }
+                if (remoteAudioEl.srcObject && remoteAudioEl.paused) {
+                    ensureRemoteAudioPlaying();
+                } else if (remoteAudioEl.srcObject && !remoteAudioEl.paused && attempts >= 3) {
+                    clearInterval(audioPlaybackRetryTimer);
+                    audioPlaybackRetryTimer = null;
+                }
+            }, 350);
+        }
+
+        function unlockRemoteAudioElement() {
+            unlockWebAudio();
+            const remoteAudioEl = document.getElementById('remote-voice-audio');
+            if (!remoteAudioEl) return;
+            remoteAudioEl.muted = false;
+            remoteAudioEl.volume = 1.0;
+            if (remoteAudioEl.srcObject) {
+                const playPromise = remoteAudioEl.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(() => {});
+                }
+            }
+        }
+
         function cleanupWebRTC() {
             stopCallDurationTimer();
+            if (iceReconnectTimer) { clearTimeout(iceReconnectTimer); iceReconnectTimer = null; }
+            if (audioPlaybackRetryTimer) { clearInterval(audioPlaybackRetryTimer); audioPlaybackRetryTimer = null; }
             if (unsubCallerCandidates) { unsubCallerCandidates(); unsubCallerCandidates = null; }
             if (unsubCalleeCandidates) { unsubCalleeCandidates(); unsubCalleeCandidates = null; }
             if (localAudioStream) { localAudioStream.getTracks().forEach(t => t.stop()); localAudioStream = null; }
             if (peerConnection) { try { peerConnection.close(); } catch (e) {} peerConnection = null; }
-            remoteAudioStream = null; currentCallRole = null; remoteOfferApplied = false; remoteAnswerApplied = false; pendingIceCandidates = []; isMicMuted = false;
+            remoteAudioStream = null; currentCallRole = null; remoteOfferApplied = false; remoteAnswerApplied = false; pendingIceCandidates = []; isMicMuted = false; activeCallSessionId = null; isAnsweringVoiceCall = false; lastHandledOfferUpdatedAt = 0;
             const remoteAudioEl = document.getElementById('remote-voice-audio');
             if (remoteAudioEl) { remoteAudioEl.pause(); remoteAudioEl.srcObject = null; }
             const inCallCtrl = document.getElementById('in-call-controls');
@@ -8302,8 +8569,33 @@
             }
         }
 
-        function createPeerConnection(trxId, role) {
+        async function triggerCallerIceRestart(trxId, sessionId) {
+            if (!peerConnection || currentCallRole !== 'caller' || activeCallSessionId !== sessionId) return;
+            try {
+                if (typeof peerConnection.restartIce === 'function') {
+                    peerConnection.restartIce();
+                }
+                const restartOffer = await peerConnection.createOffer({ iceRestart: true, offerToReceiveAudio: true });
+                const tunedSdp = optimizeOpusSdp(restartOffer.sdp);
+                try {
+                    await peerConnection.setLocalDescription({ type: restartOffer.type, sdp: tunedSdp });
+                } catch (_) {
+                    await peerConnection.setLocalDescription(restartOffer);
+                }
+                await applySenderWeakNetworkTuning(peerConnection);
+                await getPublicDoc('calls', trxId).update({
+                    offer: { type: peerConnection.localDescription.type, sdp: peerConnection.localDescription.sdp },
+                    offerUpdatedAt: Date.now(),
+                    callSessionId: sessionId
+                }).catch(() => {});
+            } catch (e) {
+                console.warn('ICE Restart failed:', e);
+            }
+        }
+
+        function createPeerConnection(trxId, role, sessionId = null) {
             const pc = new RTCPeerConnection(rtcConfig);
+            const currentSess = sessionId || activeCallSessionId || '';
             remoteAudioStream = new MediaStream();
             const remoteAudioEl = document.getElementById('remote-voice-audio');
             if (remoteAudioEl) {
@@ -8315,38 +8607,52 @@
                 localAudioStream.getTracks().forEach(track => pc.addTrack(track, localAudioStream));
             }
             pc.ontrack = (event) => {
-                if (event.streams && event.streams[0]) {
-                    remoteAudioEl.srcObject = event.streams[0];
-                } else {
-                    remoteAudioStream.addTrack(event.track);
-                    remoteAudioEl.srcObject = remoteAudioStream;
+                if (event.receiver && 'playoutDelayHint' in event.receiver) {
+                    try { event.receiver.playoutDelayHint = 0.12; } catch (_) {}
                 }
-                remoteAudioEl.muted = false;
-                remoteAudioEl.volume = 1.0;
-                remoteAudioEl.play().catch((err) => console.warn("Audio autoplay warning:", err));
+                let targetStream = remoteAudioStream;
+                if (event.streams && event.streams[0]) {
+                    targetStream = event.streams[0];
+                } else if (event.track) {
+                    remoteAudioStream.addTrack(event.track);
+                }
+                attachAndPlayRemoteAudio(targetStream, true);
             };
             const candidateColName = role === 'caller' ? 'callerCandidates' : 'calleeCandidates';
             pc.onicecandidate = (event) => {
                 if (event.candidate) {
-                    getPublicDoc('calls', trxId).collection(candidateColName).add(event.candidate.toJSON()).catch(() => {});
+                    const candPayload = event.candidate.toJSON();
+                    if (currentSess) candPayload.sessionId = currentSess;
+                    getPublicDoc('calls', trxId).collection(candidateColName).add(candPayload).catch(() => {});
                 }
             };
             pc.oniceconnectionstatechange = () => {
-                if (!peerConnection) return;
+                if (!peerConnection || peerConnection !== pc) return;
                 const state = pc.iceConnectionState;
                 if (state === 'connected' || state === 'completed') {
+                    if (iceReconnectTimer) { clearTimeout(iceReconnectTimer); iceReconnectTimer = null; }
                     if (hasNativeAndroidBridge() && typeof window.AndroidBridge.setCallAudioMode === 'function') {
                         window.AndroidBridge.setCallAudioMode(true, isSpeakerLoud);
                     }
+                    ensureRemoteAudioPlaying();
                     document.getElementById('call-status-label').innerText = 'Terhubung (Suara Aktif)';
                     document.getElementById('call-audio-hint').innerText = 'Mikrofon aktif • Bicara langsung sekarang';
                     document.getElementById('in-call-controls').classList.remove('hidden');
                     if (!callDurationTimer) startCallDurationTimer();
                 } else if (state === 'disconnected' || state === 'failed') {
-                    document.getElementById('call-audio-hint').innerText = 'Sinyal terganggu, mencoba menyambung ulang...';
-                    if (typeof pc.restartIce === 'function') {
-                        try { pc.restartIce(); } catch (_) {}
-                    }
+                    document.getElementById('call-audio-hint').innerText = 'Sinyal lemah, menyambung ulang...';
+                    if (iceReconnectTimer) clearTimeout(iceReconnectTimer);
+                    const delay = state === 'failed' ? 350 : 2200;
+                    iceReconnectTimer = setTimeout(() => {
+                        if (!peerConnection || peerConnection !== pc) return;
+                        const stNow = pc.iceConnectionState;
+                        if (stNow !== 'disconnected' && stNow !== 'failed') return;
+                        if (role === 'caller') {
+                            triggerCallerIceRestart(trxId, currentSess);
+                        } else if (typeof pc.restartIce === 'function') {
+                            try { pc.restartIce(); } catch (_) {}
+                        }
+                    }, delay);
                 }
             };
             const remoteCandidateColName = role === 'caller' ? 'calleeCandidates' : 'callerCandidates';
@@ -8354,10 +8660,12 @@
                 snapshot.docChanges().forEach(async (change) => {
                     if (change.type === 'added') {
                         const candData = change.doc.data();
+                        if (currentSess && candData.sessionId && candData.sessionId !== currentSess) return;
+                        const { sessionId: _ignored, ...cleanCand } = candData;
                         if (pc.remoteDescription && pc.remoteDescription.type) {
-                            try { await pc.addIceCandidate(new RTCIceCandidate(candData)); } catch (e) {}
+                            try { await pc.addIceCandidate(new RTCIceCandidate(cleanCand)); } catch (e) {}
                         } else {
-                            pendingIceCandidates.push(candData);
+                            pendingIceCandidates.push(cleanCand);
                         }
                     }
                 });
@@ -8401,6 +8709,8 @@
                 cleanupWebRTC();
                 unlockRemoteAudioElement();
                 currentCallRole = 'caller';
+                const callSessionId = `${Date.now().toString(36)}_${generateRandomCode(6)}`;
+                activeCallSessionId = callSessionId;
 
                 document.getElementById('call-status-label').innerText = 'Memeriksa Mikrofon...';
                 document.getElementById('call-partner-name').innerText = partnerName;
@@ -8430,19 +8740,27 @@
                     document.getElementById('call-timer').innerText = 'Menunggu jawaban partner...';
                     await ensureFirebaseAuth();
                     await clearCallSubcollections(order.trxId);
-                    peerConnection = createPeerConnection(order.trxId, 'caller');
-                    const offer = await peerConnection.createOffer({ offerToReceiveAudio: true });
-                    await peerConnection.setLocalDescription(offer);
+                    peerConnection = createPeerConnection(order.trxId, 'caller', callSessionId);
+                    const rawOffer = await peerConnection.createOffer({ offerToReceiveAudio: true });
+                    const tunedOfferSdp = optimizeOpusSdp(rawOffer.sdp);
+                    try {
+                        await peerConnection.setLocalDescription({ type: rawOffer.type, sdp: tunedOfferSdp });
+                    } catch (_) {
+                        await peerConnection.setLocalDescription(rawOffer);
+                    }
+                    await applySenderWeakNetworkTuning(peerConnection);
 
                     listenIncomingCalls(order.trxId);
                     await getPublicDoc('calls', order.trxId).set({
                         trxId: order.trxId,
+                        callSessionId,
                         callerId: appState.userData.id,
                         callerName: appState.userData.name,
                         receiverId,
                         status: 'ringing',
-                        offer: { type: offer.type, sdp: offer.sdp },
+                        offer: { type: peerConnection.localDescription.type, sdp: peerConnection.localDescription.sdp },
                         answer: null,
+                        offerUpdatedAt: Date.now(),
                         createdAt: Date.now()
                     });
                     resolvePartnerFcmToken(order).then(partnerToken => {
@@ -8489,6 +8807,7 @@
                 const call = docSnap.data();
                 if (call.status === 'ringing' && appState.userData && call.receiverId === appState.userData.id) {
                     currentCallRole = 'callee';
+                    if (call.callSessionId) activeCallSessionId = call.callSessionId;
                     document.getElementById('call-status-label').innerText = 'Panggilan Suara Masuk';
                     document.getElementById('call-partner-name').innerText = call.callerName;
                     document.getElementById('call-timer').innerText = 'Berdering...';
@@ -8512,19 +8831,38 @@
                     stopContinuousRing();
                     document.getElementById('btn-answer-call').classList.add('hidden');
                     document.getElementById('in-call-controls').classList.remove('hidden');
-                    if (currentCallRole === 'caller' && call.answer && peerConnection && !remoteAnswerApplied) {
-                        remoteAnswerApplied = true;
+                    if (currentCallRole === 'caller' && call.answer && peerConnection && (!call.callSessionId || !activeCallSessionId || call.callSessionId === activeCallSessionId)) {
+                        const answerSdpChanged = call.answerUpdatedAt && call.answerUpdatedAt > (peerConnection.__lastAnswerUpdatedAt || 0);
+                        if (!remoteAnswerApplied || answerSdpChanged) {
+                            remoteAnswerApplied = true;
+                            if (call.answerUpdatedAt) peerConnection.__lastAnswerUpdatedAt = call.answerUpdatedAt;
+                            try {
+                                await peerConnection.setRemoteDescription(new RTCSessionDescription(call.answer));
+                                await flushPendingIceCandidates();
+                                attachAndPlayRemoteAudio(null, false);
+                                document.getElementById('call-status-label').innerText = 'Terhubung (Suara Aktif)';
+                                document.getElementById('call-audio-hint').innerText = 'Mikrofon aktif • Bicara langsung sekarang';
+                                if (!callDurationTimer) startCallDurationTimer();
+                            } catch (e) { console.error("Set Remote Answer Error:", e); }
+                        }
+                    } else if (currentCallRole === 'callee' && peerConnection && call.offer && call.offerUpdatedAt && call.offerUpdatedAt > lastHandledOfferUpdatedAt && (!call.callSessionId || !activeCallSessionId || call.callSessionId === activeCallSessionId)) {
+                        lastHandledOfferUpdatedAt = call.offerUpdatedAt;
                         try {
-                            await peerConnection.setRemoteDescription(new RTCSessionDescription(call.answer));
+                            await peerConnection.setRemoteDescription(new RTCSessionDescription(call.offer));
                             await flushPendingIceCandidates();
-                            unlockRemoteAudioElement();
-                            if (hasNativeAndroidBridge() && typeof window.AndroidBridge.setCallAudioMode === 'function') {
-                                window.AndroidBridge.setCallAudioMode(true, isSpeakerLoud);
+                            const restartAns = await peerConnection.createAnswer();
+                            const tunedAnsSdp = optimizeOpusSdp(restartAns.sdp);
+                            try {
+                                await peerConnection.setLocalDescription({ type: restartAns.type, sdp: tunedAnsSdp });
+                            } catch (_) {
+                                await peerConnection.setLocalDescription(restartAns);
                             }
-                            document.getElementById('call-status-label').innerText = 'Terhubung (Suara Aktif)';
-                            document.getElementById('call-audio-hint').innerText = 'Mikrofon aktif • Bicara langsung sekarang';
-                            if (!callDurationTimer) startCallDurationTimer();
-                        } catch (e) { console.error("Set Remote Answer Error:", e); }
+                            await applySenderWeakNetworkTuning(peerConnection);
+                            await getPublicDoc('calls', targetTrxId).update({
+                                answer: { type: peerConnection.localDescription.type, sdp: peerConnection.localDescription.sdp },
+                                answerUpdatedAt: Date.now()
+                            }).catch(() => {});
+                        } catch (e) { console.warn("Callee ICE renegotiation failed:", e); }
                     }
                 } else if (call.status === 'ended') {
                     lastNotifiedCallId = null;
@@ -8534,7 +8872,8 @@
         }
 
         window.answerVoiceCall = async (btnEl = null) => {
-            if (!appState.activeOrderId) return;
+            if (!appState.activeOrderId || isAnsweringVoiceCall) return;
+            isAnsweringVoiceCall = true;
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 stopContinuousRing();
                 unlockRemoteAudioElement();
@@ -8565,20 +8904,29 @@
                     if (!callSnap.exists) { cleanupWebRTC(); closeModal('modal-voice-call'); return; }
                     const callData = callSnap.data();
                     currentCallRole = 'callee';
-                    peerConnection = createPeerConnection(appState.activeOrderId, 'callee');
+                    activeCallSessionId = callData.callSessionId || activeCallSessionId || '';
+                    lastHandledOfferUpdatedAt = Number(callData.offerUpdatedAt || callData.createdAt || Date.now());
+                    peerConnection = createPeerConnection(appState.activeOrderId, 'callee', activeCallSessionId);
                     if (callData.offer) {
                         remoteOfferApplied = true;
                         await peerConnection.setRemoteDescription(new RTCSessionDescription(callData.offer));
                         await flushPendingIceCandidates();
                     }
-                    const answer = await peerConnection.createAnswer();
-                    await peerConnection.setLocalDescription(answer);
+                    const rawAnswer = await peerConnection.createAnswer();
+                    const tunedAnswerSdp = optimizeOpusSdp(rawAnswer.sdp);
+                    try {
+                        await peerConnection.setLocalDescription({ type: rawAnswer.type, sdp: tunedAnswerSdp });
+                    } catch (_) {
+                        await peerConnection.setLocalDescription(rawAnswer);
+                    }
+                    await applySenderWeakNetworkTuning(peerConnection);
                     await getPublicDoc('calls', appState.activeOrderId).update({
                         status: 'connected',
-                        answer: { type: answer.type, sdp: answer.sdp }
+                        answer: { type: peerConnection.localDescription.type, sdp: peerConnection.localDescription.sdp },
+                        answerUpdatedAt: Date.now()
                     });
                     document.getElementById('btn-answer-call').classList.add('hidden');
-                    unlockRemoteAudioElement();
+                    attachAndPlayRemoteAudio(null, false);
                     document.getElementById('call-status-label').innerText = 'Terhubung (Suara Aktif)';
                     document.getElementById('call-audio-hint').innerText = 'Mikrofon aktif • Bicara langsung sekarang';
                     document.getElementById('in-call-controls').classList.remove('hidden');
@@ -8587,6 +8935,8 @@
                     console.error("Answer Call Error:", err);
                     cleanupWebRTC(); closeModal('modal-voice-call');
                     showDialog('Gagal Terhubung', `Terjadi kendala saat menjawab panggilan: ${err.message || 'Koneksi terputus.'}`, 'error');
+                } finally {
+                    isAnsweringVoiceCall = false;
                 }
             }, { fallbackId: 'btn-answer-call', iconOnly: true });
         };
@@ -8649,6 +8999,7 @@
             if (appState.activeOrderId) return showDialog('Tidak Dapat Keluar', 'Anda masih memiliki transaksi aktif. Selesaikan terlebih dahulu sebelum keluar akun.', 'error');
             showDialog('Konfirmasi Keluar', 'Apakah Anda yakin ingin keluar (Log Out) dari akun ini?', 'confirm', async () => {
                 const prevRole = appState.role, prevUserId = appState.userData && appState.userData.id ? appState.userData.id : null;
+                hasInitialFirebaseDriverSync = false;
                 clearSessionState();
                 clearAccountSuspendedLock(false);
                 if (typeof clearDriverActivationLocks === 'function') clearDriverActivationLocks();
@@ -8656,8 +9007,8 @@
                 lastBridgeSyncSig = '';
                 currentWatchedCallTrxId = null;
                 appState.role = null; appState.userData = null; appState.activeOrderId = null; appState.activeOrderData = null;
-                [unsubDriverDoc, unsubPassengerDoc, unsubDriverTopups, unsubOrders, unsubDriverAssignedOrders, unsubChats, unsubGlobalActiveChat, unsubCalls].forEach(fn => { if (fn) fn(); });
-                unsubDriverDoc = unsubPassengerDoc = unsubDriverTopups = unsubOrders = unsubDriverAssignedOrders = unsubChats = unsubGlobalActiveChat = unsubCalls = null;
+                [unsubDriverDoc, unsubPassengerDoc, unsubDriverTopups, unsubOrders, unsubPassengerOrdersWatch, unsubDriverAssignedOrders, unsubChats, unsubGlobalActiveChat, unsubCalls].forEach(fn => { if (fn) fn(); });
+                unsubDriverDoc = unsubPassengerDoc = unsubDriverTopups = unsubOrders = unsubPassengerOrdersWatch = unsubDriverAssignedOrders = unsubChats = unsubGlobalActiveChat = unsubCalls = null;
                 stopPartnerLiveLocationListener();
                 ['modal-account-history', 'modal-activity', 'modal-chat-contacts', 'modal-chat-history-popup', 'modal-active-detail', 'modal-topup', 'modal-order-form', 'modal-driver-photo-required', 'modal-driver-pending-activation'].forEach(id => closeModal(id));
                 document.getElementById('active-order-drawer').classList.add('hidden');

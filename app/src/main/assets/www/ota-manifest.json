@@ -1,7 +1,7 @@
 {
-  "version": "1.0.10",
+  "version": "1.0.11",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
-  "title": "Optimasi Aktivasi Driver & Peta OSM",
-  "message": "Penyempurnaan mutlak agar akun driver yang sudah disetujui admin tidak pernah menampilkan popup aktivasi/foto formal lagi."
+  "title": "Aktivasi Order Admin, Perbaikan Popup & Suara Telepon",
+  "message": "Admin kini dapat mengaktifkan ulang order yang dibatalkan/no-driver, perbaikan mutlak popup foto formal saat loading, serta peningkatan kejernihan telepon suara di koneksi lemah."
 }

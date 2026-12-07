@@ -11,8 +11,8 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <style>
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
@@ -179,7 +179,14 @@
         #active-osm-map-wrap,
         #active-osm-map {
             isolation: isolate;
-            contain: layout paint;
+        }
+        #active-osm-map .leaflet-tile,
+        #active-osm-map .leaflet-tile-pane img {
+            max-width: none !important;
+            max-height: none !important;
+        }
+        #active-osm-map .leaflet-container {
+            background: #e2e8f0;
         }
         #active-detail-drag-area,
         #active-comm-dock,
@@ -852,7 +859,7 @@
                         </button>
                     </div>
                 </div>
-                <div id="active-osm-map" class="w-full h-56 transition-all duration-300 bg-slate-200 relative z-0 overflow-hidden"></div>
+                <div id="active-osm-map" class="w-full h-56 transition-all duration-300 bg-slate-200 relative z-0 overflow-hidden" style="min-height:224px;height:224px;width:100%;"></div>
                 <div class="px-3 py-1.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-600 relative z-10">
                     <div class="flex items-center gap-3">
                         <span class="flex items-center gap-1 font-bold"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> Driver</span>
@@ -6950,51 +6957,136 @@
             }
         }
 
+        let leafletFallbackLoading = false;
+        let leafletFallbackIdx = 0;
+        const leafletCdnPairs = [
+            {
+                css: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
+                js: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'
+            },
+            {
+                css: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
+                js: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'
+            }
+        ];
+
+        function ensureLeafletLibraryLoaded() {
+            if (typeof L !== 'undefined') return true;
+            if (leafletFallbackLoading || leafletFallbackIdx >= leafletCdnPairs.length) return false;
+            leafletFallbackLoading = true;
+            const pair = leafletCdnPairs[leafletFallbackIdx++];
+            try {
+                if (!document.querySelector(`link[href="${pair.css}"]`)) {
+                    const link = document.createElement('link');
+                    link.rel = 'stylesheet';
+                    link.href = pair.css;
+                    document.head.appendChild(link);
+                }
+                const script = document.createElement('script');
+                script.src = pair.js;
+                script.async = true;
+                script.onload = () => {
+                    leafletFallbackLoading = false;
+                    if (appState.activeOrderData && !document.getElementById('modal-active-detail')?.classList.contains('hidden')) {
+                        updateActiveOsmMap(appState.activeOrderData);
+                    }
+                };
+                script.onerror = () => {
+                    leafletFallbackLoading = false;
+                    ensureLeafletLibraryLoaded();
+                };
+                document.head.appendChild(script);
+            } catch (_) {
+                leafletFallbackLoading = false;
+            }
+            return false;
+        }
+
         function ensureActiveOsmMap(order) {
             const container = document.getElementById('active-osm-map');
             if (!container) return;
             if (typeof L === 'undefined') {
                 const statusEl = document.getElementById('osm-live-status');
-                if (statusEl) statusEl.innerText = 'Memuat peta OpenStreetMap...';
+                if (statusEl) statusEl.innerText = 'Memuat modul peta...';
+                ensureLeafletLibraryLoaded();
                 return;
             }
             const { paxLat, paxLng } = resolveOrderMapCoords(order);
             if (!activeOsmMap) {
                 activeOsmMap = L.map('active-osm-map', {
                     zoomControl: true,
-                    attributionControl: true
+                    attributionControl: true,
+                    fadeAnimation: false,
+                    preferCanvas: false
                 }).setView([paxLat, paxLng], 15);
                 const osmTileProviders = [
                     {
+                        name: 'CARTO',
                         url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-                        opts: { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }
+                        opts: { maxZoom: 19, subdomains: 'abcd', crossOrigin: false, attribution: '&copy; OpenStreetMap &copy; CARTO' }
                     },
                     {
-                        url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
-                        opts: { maxZoom: 19, subdomains: 'abc', attribution: '&copy; OpenStreetMap HOT' }
-                    },
-                    {
+                        name: 'ArcGIS',
                         url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-                        opts: { maxZoom: 19, attribution: '&copy; Esri & OpenStreetMap' }
+                        opts: { maxZoom: 19, crossOrigin: false, attribution: '&copy; Esri & OpenStreetMap' }
+                    },
+                    {
+                        name: 'OSM-FR',
+                        url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
+                        opts: { maxZoom: 19, subdomains: 'abc', crossOrigin: false, attribution: '&copy; OpenStreetMap France' }
+                    },
+                    {
+                        name: 'OSM-HOT',
+                        url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+                        opts: { maxZoom: 19, subdomains: 'abc', crossOrigin: false, attribution: '&copy; OpenStreetMap HOT' }
+                    },
+                    {
+                        name: 'OSM',
+                        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        opts: { maxZoom: 19, crossOrigin: false, attribution: '&copy; OpenStreetMap' }
                     }
                 ];
                 let osmTileIndex = 0;
                 let osmTileErrCount = 0;
-                let activeTileLayer = L.tileLayer(osmTileProviders[0].url, osmTileProviders[0].opts).addTo(activeOsmMap);
-                const attachTileErrorFallback = (layer) => {
-                    layer.on('tileerror', () => {
+                let osmTileLoadedCount = 0;
+                let osmWatchdogTimer = null;
+                let activeTileLayer = null;
+
+                const switchToTileProvider = (nextIdx) => {
+                    if (nextIdx >= osmTileProviders.length) return;
+                    osmTileIndex = nextIdx;
+                    osmTileErrCount = 0;
+                    if (osmWatchdogTimer) { clearTimeout(osmWatchdogTimer); osmWatchdogTimer = null; }
+                    if (activeTileLayer) {
+                        try { activeOsmMap.removeLayer(activeTileLayer); } catch (_) {}
+                    }
+                    const cfg = osmTileProviders[osmTileIndex];
+                    activeTileLayer = L.tileLayer(cfg.url, cfg.opts);
+                    activeTileLayer.on('tileloadstart', (ev) => {
+                        try {
+                            if (ev && ev.tile) ev.tile.referrerPolicy = 'no-referrer';
+                        } catch (_) {}
+                    });
+                    activeTileLayer.on('tileload', () => {
+                        osmTileLoadedCount++;
+                        if (osmWatchdogTimer) { clearTimeout(osmWatchdogTimer); osmWatchdogTimer = null; }
+                    });
+                    activeTileLayer.on('tileerror', () => {
                         osmTileErrCount++;
-                        if (osmTileErrCount >= 4 && osmTileIndex + 1 < osmTileProviders.length) {
-                            osmTileIndex++;
-                            osmTileErrCount = 0;
-                            try { activeOsmMap.removeLayer(activeTileLayer); } catch (_) {}
-                            const nextCfg = osmTileProviders[osmTileIndex];
-                            activeTileLayer = L.tileLayer(nextCfg.url, nextCfg.opts).addTo(activeOsmMap);
-                            attachTileErrorFallback(activeTileLayer);
+                        if (osmTileErrCount >= 2 && osmTileIndex + 1 < osmTileProviders.length) {
+                            switchToTileProvider(osmTileIndex + 1);
                         }
                     });
+                    activeTileLayer.addTo(activeOsmMap);
+                    const startLoaded = osmTileLoadedCount;
+                    osmWatchdogTimer = setTimeout(() => {
+                        if (activeOsmMap && osmTileLoadedCount === startLoaded && osmTileIndex + 1 < osmTileProviders.length) {
+                            switchToTileProvider(osmTileIndex + 1);
+                        }
+                    }, 3500);
                 };
-                attachTileErrorFallback(activeTileLayer);
+
+                switchToTileProvider(0);
                 activeOsmMap.on('dragstart zoomstart', () => {
                     if (!osmProgrammaticMove) osmUserInteractedAt = Date.now();
                 });
@@ -7011,7 +7103,10 @@
             }
             setTimeout(() => {
                 try { activeOsmMap?.invalidateSize({ animate: false }); } catch (_) {}
-            }, 180);
+            }, 120);
+            setTimeout(() => {
+                try { activeOsmMap?.invalidateSize({ animate: false }); } catch (_) {}
+            }, 360);
         }
 
         function updateActiveOsmMap(order) {
@@ -7095,12 +7190,15 @@
             osmMapExpanded = !osmMapExpanded;
             mapEl.classList.toggle('h-56', !osmMapExpanded);
             mapEl.classList.toggle('h-80', osmMapExpanded);
+            mapEl.style.minHeight = osmMapExpanded ? '320px' : '224px';
+            mapEl.style.height = osmMapExpanded ? '320px' : '224px';
             if (btn) {
                 btn.innerHTML = osmMapExpanded
                     ? '<i class="fas fa-down-left-and-up-right-to-center"></i>'
                     : '<i class="fas fa-up-right-and-down-left-from-center"></i>';
             }
             setTimeout(() => {
+                try { activeOsmMap?.invalidateSize({ animate: false }); } catch (_) {}
                 osmUserInteractedAt = 0;
                 fitBothPositionsToOsmMap(true);
             }, 320);
@@ -7220,8 +7318,17 @@
             listenChatMessages(appState.activeOrderData.trxId);
             startPartnerLiveLocationListener(appState.activeOrderData);
             syncActiveOrderRealtimeCoords(appState.location.lat, appState.location.lng, true);
-            setTimeout(() => { fitBothPositionsToOsmMap(false); }, 100);
-            setTimeout(() => { fitBothPositionsToOsmMap(true); }, 380);
+            setTimeout(() => {
+                try { activeOsmMap?.invalidateSize({ animate: false }); } catch (_) {}
+                fitBothPositionsToOsmMap(false);
+            }, 120);
+            setTimeout(() => {
+                try { activeOsmMap?.invalidateSize({ animate: false }); } catch (_) {}
+                fitBothPositionsToOsmMap(true);
+            }, 380);
+            setTimeout(() => {
+                try { activeOsmMap?.invalidateSize({ animate: false }); } catch (_) {}
+            }, 680);
         };
 
         window.closeActiveOrderDetailAnimated = () => {

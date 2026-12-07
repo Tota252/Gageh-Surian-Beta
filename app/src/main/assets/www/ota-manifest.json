@@ -1,7 +1,7 @@
 {
-  "version": "1.0.7",
+  "version": "1.0.8",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
-  "title": "Akurasi GPS, Antrean Driver & Peta OSM",
-  "message": "Peningkatan akurasi GPS, blokir tawaran order untuk driver sibuk, urutan driver terdekat akurat, serta perbaikan peta OpenStreetMap."
+  "title": "Optimasi Peta OSM, Anti-Crash & Aktivasi Driver",
+  "message": "Perbaikan peta OpenStreetMap tanpa kendala, pencegahan popup aktivasi berulang untuk driver yang sudah disetujui, serta optimasi memori anti-crash."
 }

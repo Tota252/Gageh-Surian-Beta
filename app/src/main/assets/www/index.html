@@ -4215,13 +4215,24 @@
                 csDraft: collectCsDraft(),
                 scrollY: window.scrollY || 0
             };
+            const cleanUserData = { ...appState.userData };
+            if (cleanUserData.formalPhoto && cleanUserData.formalPhoto.length > 2048) {
+                cleanUserData.formalPhoto = '[CACHED_PHOTO]';
+            }
+            if (cleanUserData.photoUrl && cleanUserData.photoUrl.length > 2048) {
+                cleanUserData.photoUrl = '[CACHED_PHOTO]';
+            }
+            const cleanActiveOrder = appState.activeOrderData ? { ...appState.activeOrderData } : null;
+            if (cleanActiveOrder && cleanActiveOrder.driverPhoto && cleanActiveOrder.driverPhoto.length > 2048) {
+                cleanActiveOrder.driverPhoto = '[CACHED_PHOTO]';
+            }
             const payload = {
                 role: appState.role,
-                userData: appState.userData,
+                userData: cleanUserData,
                 location: appState.location,
                 selectedService: appState.selectedService,
                 activeOrderId: appState.activeOrderId,
-                activeOrderData: appState.activeOrderData,
+                activeOrderData: cleanActiveOrder,
                 incomingOrderData: validIncoming,
                 uiState: appState.uiState,
                 savedAt: Date.now()
@@ -7202,29 +7213,24 @@
                 }).setView([paxLat, paxLng], 15);
                 const osmTileProviders = [
                     {
+                        name: 'OSM',
+                        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        opts: { maxZoom: 19, crossOrigin: true, attribution: '&copy; OpenStreetMap' }
+                    },
+                    {
                         name: 'CARTO',
                         url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-                        opts: { maxZoom: 19, subdomains: 'abcd', crossOrigin: false, attribution: '&copy; OpenStreetMap &copy; CARTO' }
+                        opts: { maxZoom: 19, subdomains: 'abcd', crossOrigin: true, attribution: '&copy; OpenStreetMap &copy; CARTO' }
                     },
                     {
                         name: 'ArcGIS',
                         url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-                        opts: { maxZoom: 19, crossOrigin: false, attribution: '&copy; Esri & OpenStreetMap' }
+                        opts: { maxZoom: 19, crossOrigin: true, attribution: '&copy; Esri & OpenStreetMap' }
                     },
                     {
                         name: 'OSM-FR',
                         url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
-                        opts: { maxZoom: 19, subdomains: 'abc', crossOrigin: false, attribution: '&copy; OpenStreetMap France' }
-                    },
-                    {
-                        name: 'OSM-HOT',
-                        url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
-                        opts: { maxZoom: 19, subdomains: 'abc', crossOrigin: false, attribution: '&copy; OpenStreetMap HOT' }
-                    },
-                    {
-                        name: 'OSM',
-                        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        opts: { maxZoom: 19, crossOrigin: false, attribution: '&copy; OpenStreetMap' }
+                        opts: { maxZoom: 19, subdomains: 'abc', crossOrigin: true, attribution: '&copy; OpenStreetMap France' }
                     }
                 ];
                 let osmTileIndex = 0;

@@ -1,7 +1,7 @@
 {
-  "version": "1.0.12",
+  "version": "1.0.15",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
-  "title": "Prioritas Notifikasi & Akurasi Jarak Order",
-  "message": "Klik notifikasi orderan masuk, chat, dan panggilan langsung tampil instan tanpa menunggu loading/Firebase, serta jarak orderan masuk kini dihitung akurat sesuai GPS terbaru."
+  "title": "Filter Antrean Driver Sibuk",
+  "message": "Driver yang masih memiliki orderan aktif tidak akan dimasukkan ke antrean atau menerima tawaran order baru sampai transaksi aktifnya selesai atau dibatalkan."
 }

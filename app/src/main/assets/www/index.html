@@ -3439,22 +3439,25 @@
                         syncActiveTransactionLockUI();
                     } else if (appState.activeOrderId) {
                         const directSnap = await getPublicDoc('orders', appState.activeOrderId).get().catch(() => null);
-                        const directOrder = directSnap && directSnap.exists ? directSnap.data() : null;
-                        if (!directOrder || !['searching', 'accepted', 'arrived'].includes(directOrder.status)) {
-                            if (unsubGlobalActiveChat) { unsubGlobalActiveChat(); unsubGlobalActiveChat = null; }
-                            if (unsubCalls) { unsubCalls(); unsubCalls = null; }
-                            stopPartnerLiveLocationListener();
-                            currentWatchedCallTrxId = null;
-                            appState.activeOrderId = null;
-                            appState.activeOrderData = null;
-                            document.getElementById('pax-searching-box')?.classList.add('hidden');
-                            document.getElementById('active-order-drawer')?.classList.add('hidden');
-                            closeModal('modal-active-detail');
-                            syncActiveTransactionLockUI();
+                        if (directSnap) {
+                            const directOrder = directSnap.exists ? directSnap.data() : null;
+                            if (!directOrder || !['searching', 'accepted', 'arrived'].includes(directOrder.status)) {
+                                if (unsubGlobalActiveChat) { unsubGlobalActiveChat(); unsubGlobalActiveChat = null; }
+                                if (unsubCalls) { unsubCalls(); unsubCalls = null; }
+                                stopPartnerLiveLocationListener();
+                                currentWatchedCallTrxId = null;
+                                appState.activeOrderId = null;
+                                appState.activeOrderData = null;
+                                document.getElementById('pax-searching-box')?.classList.add('hidden');
+                                document.getElementById('active-order-drawer')?.classList.add('hidden');
+                                closeModal('modal-active-detail');
+                                syncActiveTransactionLockUI();
+                            }
                         }
                     }
 
-                    if (role === 'driver' && targetedOrdersSnap && !appState.activeOrderId && appState.userData?.isOnline && !isAccountCurrentlySuspended) {
+                    const driverCurrentlyBusy = hasOngoingOrderTransaction() || Boolean(appState.userData?.isBusy) || Boolean(appState.userData?.activeOrderId);
+                    if (role === 'driver' && targetedOrdersSnap && !appState.activeOrderId && !driverCurrentlyBusy && appState.userData?.isOnline && !isAccountCurrentlySuspended) {
                         let incomingCandidate = null;
                         targetedOrdersSnap.forEach((docSnap) => {
                             const o = docSnap.data();
@@ -3798,16 +3801,22 @@
                     closeConflictingModalsForNotif(['modal-incoming-order']);
                     dismissStartupLoaderImmediately();
 
-                    if (appState.role === 'driver' && appState.activeOrderId && appState.activeOrderId !== orderId &&
-                        appState.activeOrderData && ['accepted', 'arrived'].includes(appState.activeOrderData.status)) {
+                    const driverBusyWithOtherOrder = appState.role === 'driver' && (
+                        (hasOngoingOrderTransaction() && appState.activeOrderId !== orderId) ||
+                        Boolean(appState.userData?.isBusy && (!appState.userData?.activeOrderId || appState.userData.activeOrderId !== orderId)) ||
+                        Boolean(appState.userData?.activeOrderId && appState.userData.activeOrderId !== orderId)
+                    );
+                    if (driverBusyWithOtherOrder) {
                         window.__notifIncomingTrxId = null;
                         stopIncomingOfferCountdown();
                         stopContinuousRing();
                         appState.incomingOrderData = null;
                         closeModal('modal-incoming-order');
-                        updateActiveDrawerUI(appState.activeOrderData);
-                        openActiveOrderDetail();
-                        showDialog('Masih Ada Transaksi Aktif', 'Anda sedang menjalankan orderan aktif. Selesaikan terlebih dahulu sebelum menerima orderan baru.', 'error');
+                        if (appState.activeOrderData) {
+                            updateActiveDrawerUI(appState.activeOrderData);
+                            openActiveOrderDetail();
+                        }
+                        showDialog('Masih Ada Transaksi Aktif', 'Anda sedang menjalankan orderan aktif. Selesaikan atau batalkan terlebih dahulu sebelum menerima orderan baru.', 'error');
                         return;
                     }
 
@@ -4289,17 +4298,18 @@
 
         function getOfferDismissKey(order) {
             if (!order || !order.trxId) return '';
-            return `${order.trxId}_${order.offerRound || 0}_${order.offerSentAt || 0}`;
+            return `${order.trxId}_${order.offerRound || 0}_${order.reactivatedByAdminAt || 0}_${order.offerSentAt || 0}`;
         }
 
         function isOfferDismissedLocally(order) {
             if (!order || !order.trxId) return false;
             const key = getOfferDismissKey(order);
-            const legacyKey = (!order.offerRound) ? `${order.trxId}_${order.offerSentAt || 0}` : null;
+            const noReactKey = `${order.trxId}_${order.offerRound || 0}_${order.offerSentAt || 0}`;
+            const legacyKey = (!order.offerRound && !order.reactivatedByAdminAt) ? `${order.trxId}_${order.offerSentAt || 0}` : null;
             try {
                 const raw = localStorage.getItem(REJECTED_OFFERS_KEY);
                 const list = raw ? JSON.parse(raw) : [];
-                return Array.isArray(list) && (list.includes(key) || (legacyKey ? list.includes(legacyKey) : false));
+                return Array.isArray(list) && (list.includes(key) || list.includes(noReactKey) || (legacyKey ? list.includes(legacyKey) : false));
             } catch (_) {
                 return false;
             }
@@ -4692,6 +4702,9 @@
             const locUpdatedAt = Number(appState.location.updatedAt) || nowMs;
             const locLabel = getCurrentLocationLabel();
             const serverCode = getActiveAccountServer();
+            const driverHasOngoingTx = appState.role === 'driver'
+                ? !!(appState.activeOrderId && (!appState.activeOrderData || ['accepted', 'arrived'].includes(appState.activeOrderData.status)))
+                : false;
             const telemetryPayload = {
                 accountId: appState.userData.id,
                 accountName: appState.userData.name || '-',
@@ -4704,7 +4717,7 @@
                 kecamatan: locLabel,
                 currentLocation: locLabel,
                 isOnline: appState.role === 'driver' ? !!appState.userData.isOnline : true,
-                isBusy: appState.role === 'driver' ? !!(appState.activeOrderId && ['accepted', 'arrived'].includes(appState.activeOrderData?.status)) : false,
+                isBusy: driverHasOngoingTx,
                 vehicle: appState.role === 'driver' ? (appState.userData.vehicle || null) : null,
                 plat: appState.role === 'driver' ? (appState.userData.plat || null) : null,
                 updatedAt: nowMs,
@@ -4725,6 +4738,10 @@
                     currentLocation: locLabel,
                     server: serverCode,
                     lastSeen: nowMs,
+                    ...(appState.role === 'driver' ? {
+                        isBusy: driverHasOngoingTx,
+                        activeOrderId: driverHasOngoingTx ? appState.activeOrderId : null
+                    } : {}),
                     ...(nativeFcmToken ? { fcmToken: nativeFcmToken } : {})
                 };
                 if (appState.role === 'driver') {
@@ -5296,6 +5313,90 @@
         }
 
         let isSubmittingPassengerOrder = false;
+        let orderSearchPrefetchState = {
+            fetchedAt: 0,
+            drivers: null,
+            activeOrders: null,
+            inFlight: null
+        };
+
+        function fetchActiveBusyOrdersSafe(timeoutMs = 5200) {
+            return raceServerFirestoreQuery(
+                () => runFirestoreQueryViaRest('orders', 'status', 'IN', { arrayValue: { values: [{ stringValue: 'accepted' }, { stringValue: 'arrived' }] } }, 400, timeoutMs)
+                    .catch(async () => {
+                        const [acc, arr] = await Promise.all([
+                            runFirestoreQueryViaRest('orders', 'status', 'EQUAL', { stringValue: 'accepted' }, 300, timeoutMs).catch(() => []),
+                            runFirestoreQueryViaRest('orders', 'status', 'EQUAL', { stringValue: 'arrived' }, 300, timeoutMs).catch(() => [])
+                        ]);
+                        return [...acc, ...arr];
+                    }),
+                () => getPublicCol('orders').where('status', 'in', ['accepted', 'arrived']).get(),
+                timeoutMs
+            );
+        }
+
+        function fetchOrderSearchContext(timeoutMs = 5200) {
+            if (orderSearchPrefetchState.inFlight) return orderSearchPrefetchState.inFlight;
+            const task = (async () => {
+                const [driversList, activeOrdersList] = await Promise.all([
+                    raceServerFirestoreQuery(
+                        () => runFirestoreQueryViaRest('drivers', 'isOnline', 'EQUAL', { booleanValue: true }, 250, timeoutMs),
+                        () => getPublicCol('drivers').where('isOnline', '==', true).get(),
+                        timeoutMs
+                    ),
+                    fetchActiveBusyOrdersSafe(timeoutMs).catch(() => orderSearchPrefetchState.activeOrders || [])
+                ]);
+                const result = {
+                    fetchedAt: Date.now(),
+                    drivers: Array.isArray(driversList) ? driversList : [],
+                    activeOrders: Array.isArray(activeOrdersList) ? activeOrdersList : []
+                };
+                orderSearchPrefetchState.fetchedAt = result.fetchedAt;
+                orderSearchPrefetchState.drivers = result.drivers;
+                orderSearchPrefetchState.activeOrders = result.activeOrders;
+                return result;
+            })().finally(() => {
+                if (orderSearchPrefetchState.inFlight === task) {
+                    orderSearchPrefetchState.inFlight = null;
+                }
+            });
+            orderSearchPrefetchState.inFlight = task;
+            return task;
+        }
+
+        function prefetchOrderSearchContext() {
+            ensureFirebaseAuth().catch(() => {});
+            fetchOrderSearchContext(5000).catch(() => {});
+        }
+
+        function findAvailableDriversFromContext(driversList, activeOrdersList, paxLat, paxLng, vehicleNeeded, paxServer) {
+            const busyDriverIds = new Set();
+            (activeOrdersList || []).forEach(o => {
+                if (o && o.driverId && ['accepted', 'arrived'].includes(o.status)) {
+                    busyDriverIds.add(String(o.driverId).trim());
+                }
+            });
+            const availableDrivers = [];
+            (driversList || []).forEach(d => {
+                if (!d) return;
+                const drvId = String(d.id || '').trim();
+                if (!drvId) return;
+                const drvServer = String(d.server || DEFAULT_ACCOUNT_SERVER).trim();
+                const hasActiveOnDoc = Boolean(d.isBusy) || Boolean(d.activeOrderId);
+                if (!isAccountSuspendedData(d) && !d.deletedByAdmin && d.status !== 'deleted' && hasDriverFormalPhoto(d) && isDriverActivatedByAdmin(d) && d.isOnline && !hasActiveOnDoc && !busyDriverIds.has(drvId) && Number(d.balance || 0) >= 1500 && d.vehicle === vehicleNeeded && drvServer === paxServer) {
+                    const drvLat = Number(d.lat);
+                    const drvLng = Number(d.lng);
+                    const hasValidCoords = Number.isFinite(drvLat) && Number.isFinite(drvLng) && Math.abs(drvLat) > 0.0001 && Math.abs(drvLng) > 0.0001;
+                    const distKm = hasValidCoords ? calculateDistance(paxLat, paxLng, drvLat, drvLng) : 999999;
+                    availableDrivers.push({ ...d, id: drvId, hasValidCoords, distance: distKm });
+                }
+            });
+            availableDrivers.sort((a, b) => {
+                if (Math.abs(a.distance - b.distance) > 0.0001) return a.distance - b.distance;
+                return (Number(b.locUpdatedAt || b.lastSeen || 0) - Number(a.locUpdatedAt || a.lastSeen || 0));
+            });
+            return availableDrivers;
+        }
 
         window.openOrderForm = (serviceType) => {
             if (hasOngoingOrderTransaction()) {
@@ -5314,6 +5415,7 @@
             else { iconBox.innerHTML = '<i class="fas fa-box-open"></i>'; delivBox.classList.remove('hidden'); }
             openModal('modal-order-form');
             if (typeof window.refreshLocation === 'function') window.refreshLocation(false);
+            prefetchOrderSearchContext();
         };
 
         window.submitPassengerOrder = async (btnEl = null) => {
@@ -5329,14 +5431,80 @@
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 isSubmittingPassengerOrder = true;
                 try {
-                    await requestAndroidNotificationPermission(false);
-                    await ensureFirebaseAuth();
-                    const existingPaxOrdersSnap = await getPublicCol('orders').where('paxId', '==', appState.userData.id).get();
+                    // Non-blocking warm-ups so button click never stalls on permission or auth handshake
+                    requestAndroidNotificationPermission(false).catch(() => {});
+                    ensureFirebaseAuth().catch(() => {});
+
+                    const vehicleNeeded = appState.selectedService === 'Delivery'
+                        ? (document.querySelector('input[name="delivery-armada"]:checked')?.value || 'Bike')
+                        : appState.selectedService;
+                    const paxServer = getActiveAccountServer();
+
+                    const hasValidExistingCoords = isValidMapCoord(appState.location.lat, appState.location.lng) &&
+                        !isDefaultPlaceholderCoord(appState.location.lat, appState.location.lng);
+                    const gpsStale = !appState.location.updatedAt || (Date.now() - appState.location.updatedAt) > 15000 || (Number(appState.location.accuracy) || 9999) > 65;
+
+                    const quickGpsPromise = (!hasValidExistingCoords && navigator.geolocation)
+                        ? captureHighAccuracyGps(900).catch(() => null)
+                        : Promise.resolve(null);
+
+                    if (hasValidExistingCoords && gpsStale && navigator.geolocation) {
+                        captureHighAccuracyGps(2800).then((freshPos) => {
+                            if (freshPos && freshPos.coords) {
+                                appState.location.lat = freshPos.coords.latitude;
+                                appState.location.lng = freshPos.coords.longitude;
+                                appState.location.accuracy = Number(freshPos.coords.accuracy) || null;
+                                appState.location.updatedAt = Date.now();
+                                appState.location.hasRealGpsFix = true;
+                                saveSessionState();
+                                detectKecamatanFromCoords(freshPos.coords.latitude, freshPos.coords.longitude).then((detectedKec) => {
+                                    appState.location.kecamatan = detectedKec;
+                                    appState.location.currentLocationLabel = detectedKec;
+                                    saveSessionState();
+                                    applyLocationToUI(detectedKec, false);
+                                    syncAccountTelemetryToAdmin(true);
+                                }).catch(() => {});
+                            }
+                        }).catch(() => {});
+                    }
+
+                    const existingPaxOrdersPromise = raceServerFirestoreQuery(
+                        () => runFirestoreQueryViaRest('orders', 'paxId', 'EQUAL', { stringValue: String(appState.userData.id) }, 20, 2200),
+                        () => getPublicCol('orders').where('paxId', '==', appState.userData.id).get(),
+                        2300
+                    ).catch(() => null);
+
+                    const hasFreshPrefetch = Array.isArray(orderSearchPrefetchState.drivers) &&
+                        (Date.now() - orderSearchPrefetchState.fetchedAt) < 25000;
+                    const liveSearchPromise = fetchOrderSearchContext(hasFreshPrefetch ? 1800 : 5500);
+
+                    const searchWithFallbackPromise = hasFreshPrefetch
+                        ? Promise.race([
+                            liveSearchPromise.then((res) => ({ ...res, fromPrefetch: false })).catch(() => null),
+                            new Promise((resolve) => setTimeout(() => resolve({
+                                drivers: orderSearchPrefetchState.drivers,
+                                activeOrders: orderSearchPrefetchState.activeOrders || [],
+                                fromPrefetch: true
+                            }), 1700))
+                        ]).then((res) => res || {
+                            drivers: orderSearchPrefetchState.drivers,
+                            activeOrders: orderSearchPrefetchState.activeOrders || [],
+                            fromPrefetch: true
+                        })
+                        : liveSearchPromise.then((res) => ({ ...res, fromPrefetch: false }));
+
+                    const [freshPos, existingPaxOrders, searchCtx] = await Promise.all([
+                        quickGpsPromise,
+                        existingPaxOrdersPromise,
+                        searchWithFallbackPromise
+                    ]);
+
                     let ongoingOrder = null;
-                    existingPaxOrdersSnap.forEach(docSnap => {
-                        const o = docSnap.data();
-                        if (o && ['searching', 'accepted', 'arrived'].includes(o.status)) ongoingOrder = o;
-                    });
+                    if (Array.isArray(existingPaxOrders)) {
+                        existingPaxOrders.forEach(o => {
+                            if (o && ['searching', 'accepted', 'arrived'].includes(o.status)) ongoingOrder = o;
+                        });
+                    }
                     if (ongoingOrder) {
                         appState.activeOrderId = ongoingOrder.trxId;
                         appState.activeOrderData = ongoingOrder;
@@ -5345,68 +5513,71 @@
                         closeModal('modal-order-form');
                         if (ongoingOrder.status === 'searching') {
                             document.getElementById('pax-searching-box')?.classList.remove('hidden');
+                            startPassengerOfferWatchdog(ongoingOrder);
                         } else {
                             updateActiveDrawerUI(ongoingOrder);
                         }
                         listenPassengerOrders();
                         return showDialog('Transaksi Masih Aktif', 'Anda masih memiliki transaksi berjalan yang belum selesai. Selesaikan atau batalkan terlebih dahulu sebelum membuat transaksi baru.', 'error');
                     }
-                    let vehicleNeeded = appState.selectedService === 'Delivery' ? document.querySelector('input[name="delivery-armada"]:checked').value : appState.selectedService;
-                    const paxServer = getActiveAccountServer();
-                    const gpsStale = !appState.location.updatedAt || (Date.now() - appState.location.updatedAt) > 15000 || (Number(appState.location.accuracy) || 9999) > 65;
-                    if (gpsStale && navigator.geolocation) {
-                        const freshPos = await captureHighAccuracyGps(3200);
-                        if (freshPos && freshPos.coords) {
-                            appState.location.lat = freshPos.coords.latitude;
-                            appState.location.lng = freshPos.coords.longitude;
-                            appState.location.accuracy = Number(freshPos.coords.accuracy) || null;
-                            appState.location.updatedAt = Date.now();
-                            const detectedKec = await detectKecamatanFromCoords(freshPos.coords.latitude, freshPos.coords.longitude);
+
+                    if (freshPos && freshPos.coords) {
+                        appState.location.lat = freshPos.coords.latitude;
+                        appState.location.lng = freshPos.coords.longitude;
+                        appState.location.accuracy = Number(freshPos.coords.accuracy) || null;
+                        appState.location.updatedAt = Date.now();
+                        appState.location.hasRealGpsFix = true;
+                        saveSessionState();
+                        detectKecamatanFromCoords(freshPos.coords.latitude, freshPos.coords.longitude).then((detectedKec) => {
                             appState.location.kecamatan = detectedKec;
                             appState.location.currentLocationLabel = detectedKec;
                             saveSessionState();
                             applyLocationToUI(detectedKec, false);
                             syncAccountTelemetryToAdmin(true);
-                        }
+                        }).catch(() => {});
                     }
+
                     const currentLocLabel = getCurrentLocationLabel();
-                    const paxLat = Number(appState.location.lat) || -1.1167;
-                    const paxLng = Number(appState.location.lng) || 100.7833;
-                    const [driversSnap, activeOrdersSnap] = await Promise.all([
-                        getPublicCol('drivers').where('isOnline', '==', true).get(),
-                        getPublicCol('orders').where('status', 'in', ['accepted', 'arrived']).get().catch(() => null)
-                    ]);
-                    const busyDriverIds = new Set();
-                    if (activeOrdersSnap) {
-                        activeOrdersSnap.forEach(oDoc => {
-                            const o = oDoc.data();
-                            if (o && o.driverId && ['accepted', 'arrived'].includes(o.status)) {
-                                busyDriverIds.add(String(o.driverId).trim());
-                            }
-                        });
-                    }
-                    let availableDrivers = [];
-                    driversSnap.forEach(docSnap => {
-                        const d = docSnap.data();
-                        const drvId = String(d.id || docSnap.id || '').trim();
-                        const drvServer = String(d.server || DEFAULT_ACCOUNT_SERVER).trim();
-                        const hasActiveOnDoc = Boolean(d.isBusy) || Boolean(d.activeOrderId);
-                        if (!isAccountSuspendedData(d) && !d.deletedByAdmin && d.status !== 'deleted' && hasDriverFormalPhoto(d) && isDriverActivatedByAdmin(d) && d.isOnline && !hasActiveOnDoc && !busyDriverIds.has(drvId) && d.balance >= 1500 && d.vehicle === vehicleNeeded && drvServer === paxServer) {
-                            const drvLat = Number(d.lat);
-                            const drvLng = Number(d.lng);
-                            const hasValidCoords = Number.isFinite(drvLat) && Number.isFinite(drvLng) && Math.abs(drvLat) > 0.0001 && Math.abs(drvLng) > 0.0001;
-                            const distKm = hasValidCoords ? calculateDistance(paxLat, paxLng, drvLat, drvLng) : 999999;
-                            availableDrivers.push({ ...d, id: drvId, hasValidCoords, distance: distKm });
+                    const paxLat = Number.isFinite(Number(appState.location.lat)) ? Number(appState.location.lat) : -1.1167;
+                    const paxLng = Number.isFinite(Number(appState.location.lng)) ? Number(appState.location.lng) : 100.7833;
+
+                    let availableDrivers = findAvailableDriversFromContext(
+                        searchCtx?.drivers,
+                        searchCtx?.activeOrders,
+                        paxLat,
+                        paxLng,
+                        vehicleNeeded,
+                        paxServer
+                    );
+
+                    if (availableDrivers.length === 0 && searchCtx?.fromPrefetch) {
+                        const freshCtx = await liveSearchPromise.catch(() => null);
+                        if (freshCtx) {
+                            availableDrivers = findAvailableDriversFromContext(
+                                freshCtx.drivers,
+                                freshCtx.activeOrders,
+                                paxLat,
+                                paxLng,
+                                vehicleNeeded,
+                                paxServer
+                            );
                         }
-                    });
-                    availableDrivers.sort((a, b) => {
-                        if (Math.abs(a.distance - b.distance) > 0.0001) return a.distance - b.distance;
-                        return (Number(b.locUpdatedAt || b.lastSeen || 0) - Number(a.locUpdatedAt || a.lastSeen || 0));
-                    });
+                    }
+
+                    if (availableDrivers.length > 0 && searchCtx?.fromPrefetch) {
+                        const checkedDrivers = await Promise.all(
+                            availableDrivers.map((d) =>
+                                isDriverEligibleAndFreeForOffer(d.id, '').then((free) => (free ? d : null)).catch(() => d)
+                            )
+                        );
+                        availableDrivers = checkedDrivers.filter(Boolean);
+                    }
+
                     if (availableDrivers.length === 0) {
                         closeModal('modal-order-form');
                         return showDialog('Driver Tidak Tersedia', `Maaf, belum ada mitra driver ${vehicleNeeded} yang bebas & aktif di Server ${paxServer} saat ini.`, 'error');
                     }
+
                     const trxId = generateRandomCode(16);
                     const candidateDriverIds = availableDrivers.map(d => d.id);
                     const candidateDriverTokens = {};
@@ -5430,8 +5601,11 @@
                         candidateDriverDistances,
                         ...(paxFcmToken ? { paxFcmToken } : {})
                     };
-                    await getPublicDoc('orders', trxId).set(orderData);
-                    appState.activeOrderId = trxId; appState.activeOrderData = orderData;
+
+                    await writeOrderDocFast(trxId, orderData, false, 5500);
+
+                    appState.activeOrderId = trxId;
+                    appState.activeOrderData = orderData;
                     saveSessionState();
                     syncActiveTransactionLockUI();
                     closeModal('modal-order-form');
@@ -5440,10 +5614,10 @@
                         ? ` (~${availableDrivers[0].distance < 1 ? Math.round(availableDrivers[0].distance * 1000) + ' m' : availableDrivers[0].distance.toFixed(2) + ' km'})`
                         : '';
                     document.getElementById('pax-search-detail').innerText = `Menghubungi driver terdekat #1 (${availableDrivers[0].name}${firstDist}) di Server ${paxServer} • 20 detik...`;
+                    startPassengerOfferWatchdog(orderData);
                     listenPassengerOrders();
-                    const firstDriverToken = availableDrivers[0].fcmToken
-                        || candidateDriverTokens[candidateDriverIds[0]]
-                        || await resolvePartnerFcmToken({ targetDriverId: candidateDriverIds[0], driverId: null }, 'driver');
+
+                    const firstDriverToken = availableDrivers[0].fcmToken || candidateDriverTokens[candidateDriverIds[0]];
                     if (firstDriverToken) {
                         sendNativeFcmPush(
                             firstDriverToken,
@@ -5452,33 +5626,80 @@
                             'order_incoming',
                             trxId
                         );
+                    } else {
+                        resolvePartnerFcmToken({ targetDriverId: candidateDriverIds[0], driverId: null }, 'driver').then((tok) => {
+                            if (tok) {
+                                sendNativeFcmPush(
+                                    tok,
+                                    `Order Baru ${appState.selectedService.toUpperCase()} • Rp ${formatRupiah(fare)}`,
+                                    `Penumpang: ${appState.userData.name} • Jemput: ${pickup} → ${destination}`,
+                                    'order_incoming',
+                                    trxId
+                                );
+                            }
+                        }).catch(() => {});
                     }
                 } catch (err) {
                     showDialog('Gagal Mencari Driver', `Terjadi gangguan: ${err.message || 'Koneksi server terputus.'}`, 'error');
                 } finally {
                     isSubmittingPassengerOrder = false;
                 }
-            }, { fallbackId: 'btn-submit-order', loadingText: 'Mencari Driver...' });
+            }, { fallbackId: 'btn-submit-order', loadingText: 'Mengirim...' });
         };
 
-        async function isDriverEligibleAndFreeForOffer(driverId) {
+        const advancingOfferInFlight = new Set();
+        const paxOfferFirstSeenMap = new Map();
+        let activePaxWatchOfferKey = '';
+
+        function getOrderOfferIdentityKey(order) {
+            if (!order || !order.trxId) return '';
+            return `${order.trxId}_r${order.offerRound || 0}_i${order.currentDriverIndex || 0}_${order.offerSentAt || 0}`;
+        }
+
+        async function isDriverEligibleAndFreeForOffer(driverId, currentOrderTrxId = '') {
             try {
-                const [drvSnap, activeSnap] = await Promise.all([
-                    getPublicDoc('drivers', driverId).get(),
-                    getPublicCol('orders').where('driverId', '==', driverId).get().catch(() => null)
+                const [drvList, driverOrdersList] = await Promise.all([
+                    raceServerFirestoreQuery(
+                        () => runFirestoreQueryViaRest('drivers', 'id', 'EQUAL', { stringValue: String(driverId) }, 3, 3200),
+                        () => getPublicDoc('drivers', driverId).get().then(s => {
+                            const arr = [];
+                            if (s && s.exists) {
+                                const d = s.data();
+                                if (d) arr.push({ ...d, id: d.id || s.id });
+                            }
+                            return { forEach: (fn) => arr.forEach(item => fn({ id: item.id, data: () => item })), metadata: s?.metadata };
+                        }),
+                        3500
+                    ).catch(() => null),
+                    raceServerFirestoreQuery(
+                        () => runFirestoreQueryViaRest('orders', 'driverId', 'EQUAL', { stringValue: String(driverId) }, 30, 3200),
+                        () => getPublicCol('orders').where('driverId', '==', driverId).get(),
+                        3500
+                    ).catch(() => null)
                 ]);
-                if (!drvSnap.exists) return false;
-                const d = drvSnap.data();
-                if (!d || isAccountSuspendedData(d) || d.deletedByAdmin || d.status === 'deleted') return false;
+                let d = Array.isArray(drvList) && drvList.length > 0 ? drvList[0] : null;
+                if (!d && db) {
+                    const drvSnap = await getPublicDoc('drivers', driverId).get().catch(() => null);
+                    if (drvSnap && drvSnap.exists) d = drvSnap.data();
+                }
+                if (!d) return false;
+                if (isAccountSuspendedData(d) || d.deletedByAdmin || d.status === 'deleted') return false;
                 if (!hasDriverFormalPhoto(d) || !isDriverActivatedByAdmin(d)) return false;
                 if (!d.isOnline || (Number(d.balance) || 0) < 1500) return false;
-                if (d.isBusy || d.activeOrderId) return false;
+                if (d.isBusy || (d.activeOrderId && d.activeOrderId !== currentOrderTrxId)) return false;
                 let hasActiveOrder = false;
-                if (activeSnap) {
-                    activeSnap.forEach(oDoc => {
-                        const o = oDoc.data();
-                        if (o && ['accepted', 'arrived'].includes(o.status)) hasActiveOrder = true;
+                if (Array.isArray(driverOrdersList)) {
+                    driverOrdersList.forEach(o => {
+                        if (o && o.trxId !== currentOrderTrxId && ['accepted', 'arrived'].includes(o.status)) hasActiveOrder = true;
                     });
+                } else if (db) {
+                    const activeSnap = await getPublicCol('orders').where('driverId', '==', driverId).get().catch(() => null);
+                    if (activeSnap) {
+                        activeSnap.forEach(oDoc => {
+                            const o = oDoc.data();
+                            if (o && o.trxId !== currentOrderTrxId && ['accepted', 'arrived'].includes(o.status)) hasActiveOrder = true;
+                        });
+                    }
                 }
                 return !hasActiveOrder;
             } catch (_) {
@@ -5486,43 +5707,91 @@
             }
         }
 
-        async function advanceOrderToNextDriver(order) {
-            if (!order || order.status !== 'searching') return;
-            const candidates = Array.isArray(order.candidateDrivers) ? order.candidateDrivers : [];
-            let nextIdx = (order.currentDriverIndex || 0) + 1;
-            let chosenDriverId = null;
-            while (nextIdx < candidates.length) {
-                const candId = candidates[nextIdx];
-                if (candId && await isDriverEligibleAndFreeForOffer(candId)) {
-                    chosenDriverId = candId;
-                    break;
+        async function advanceOrderToNextDriver(order, opts = {}) {
+            if (!order || !order.trxId || order.status !== 'searching') return;
+            const lockKey = getOrderOfferIdentityKey(order);
+            if (advancingOfferInFlight.has(lockKey)) return;
+            advancingOfferInFlight.add(lockKey);
+            try {
+                const liveOrder = await fetchOrderSnapshotSafe(order.trxId);
+                if (!liveOrder || liveOrder.status !== 'searching') return;
+                if (Number(liveOrder.offerRound || 0) !== Number(order.offerRound || 0)) return;
+                if (Number(liveOrder.currentDriverIndex || 0) !== Number(order.currentDriverIndex || 0)) return;
+                if (order.targetDriverId && liveOrder.targetDriverId && liveOrder.targetDriverId !== order.targetDriverId) return;
+
+                if (!opts.explicitDriverReject) {
+                    const observedAt = Number(opts.observedAt) || 0;
+                    const localElapsed = observedAt > 0 ? (Date.now() - observedAt) : 0;
+                    const serverElapsed = liveOrder.offerSentAt ? (Date.now() - Number(liveOrder.offerSentAt)) : 0;
+                    const minHoldMs = (OFFER_TIMEOUT_SECONDS - 2) * 1000;
+                    if (observedAt > 0 && localElapsed < minHoldMs) return;
+                    if (observedAt === 0 && serverElapsed < minHoldMs) return;
                 }
-                nextIdx++;
-            }
-            if (chosenDriverId) {
-                await getPublicDoc('orders', order.trxId).update({ currentDriverIndex: nextIdx, targetDriverId: chosenDriverId, offerSentAt: Date.now() });
-                const nextToken = (order.candidateDriverTokens && order.candidateDriverTokens[chosenDriverId])
-                    || await resolvePartnerFcmToken({ ...order, targetDriverId: chosenDriverId, driverId: null }, 'driver');
-                if (nextToken) {
-                    sendNativeFcmPush(
-                        nextToken,
-                        `Order Baru ${String(order.serviceType || '').toUpperCase()} • Rp ${formatRupiah(order.fare || 0)}`,
-                        `Penumpang: ${order.paxName || 'Penumpang'} • Jemput: ${order.pickup || ''} → ${order.destination || ''}`,
-                        'order_incoming',
-                        order.trxId
-                    );
+
+                const candidates = Array.isArray(liveOrder.candidateDrivers) ? liveOrder.candidateDrivers : [];
+                let nextIdx = (liveOrder.currentDriverIndex || 0) + 1;
+                let chosenDriverId = null;
+                while (nextIdx < candidates.length) {
+                    const candId = candidates[nextIdx];
+                    if (candId && await isDriverEligibleAndFreeForOffer(candId, liveOrder.trxId)) {
+                        chosenDriverId = candId;
+                        break;
+                    }
+                    nextIdx++;
                 }
-            } else {
-                await getPublicDoc('orders', order.trxId).update({ status: 'no_driver', targetDriverId: null });
+                if (chosenDriverId) {
+                    await writeOrderDocFast(liveOrder.trxId, { currentDriverIndex: nextIdx, targetDriverId: chosenDriverId, offerSentAt: Date.now() }, true, 4500);
+                    const nextToken = (liveOrder.candidateDriverTokens && liveOrder.candidateDriverTokens[chosenDriverId])
+                        || await resolvePartnerFcmToken({ ...liveOrder, targetDriverId: chosenDriverId, driverId: null }, 'driver');
+                    if (nextToken) {
+                        sendNativeFcmPush(
+                            nextToken,
+                            `Order Baru ${String(liveOrder.serviceType || '').toUpperCase()} • Rp ${formatRupiah(liveOrder.fare || 0)}`,
+                            `Penumpang: ${liveOrder.paxName || 'Penumpang'} • Jemput: ${liveOrder.pickup || ''} → ${liveOrder.destination || ''}`,
+                            'order_incoming',
+                            liveOrder.trxId
+                        );
+                    }
+                } else {
+                    await writeOrderDocFast(liveOrder.trxId, { status: 'no_driver', targetDriverId: null }, true, 4500);
+                }
+            } finally {
+                advancingOfferInFlight.delete(lockKey);
             }
         }
 
         function startPassengerOfferWatchdog(order) {
+            if (!order || order.status !== 'searching') {
+                stopPassengerOfferWatchdog();
+                return;
+            }
+            const offerKey = getOrderOfferIdentityKey(order);
+            const nowMs = Date.now();
+            if (!paxOfferFirstSeenMap.has(offerKey)) {
+                paxOfferFirstSeenMap.set(offerKey, nowMs);
+                if (paxOfferFirstSeenMap.size > 30) {
+                    const oldestKey = paxOfferFirstSeenMap.keys().next().value;
+                    if (oldestKey) paxOfferFirstSeenMap.delete(oldestKey);
+                }
+            }
+            const firstSeen = paxOfferFirstSeenMap.get(offerKey) || nowMs;
+            if (activePaxWatchOfferKey === offerKey && paxOfferWatchdogTimer) {
+                return;
+            }
             stopPassengerOfferWatchdog();
-            if (!order || order.status !== 'searching') return;
-            const offerStart = order.offerSentAt || order.createdAt || Date.now();
+            activePaxWatchOfferKey = offerKey;
+
+            const rawStart = Number(order.offerSentAt || order.createdAt) || firstSeen;
+            let offerStart = rawStart;
+            if (offerStart > firstSeen) {
+                offerStart = firstSeen;
+            } else if ((firstSeen - offerStart) > 4000 && (order.reactivatedByAdminAt || (firstSeen - offerStart) >= 12000)) {
+                offerStart = Math.max(offerStart, firstSeen - 1500);
+            }
+
+            const PAX_WATCHDOG_GRACE_SECONDS = 4;
             const updateCountdownUI = () => {
-                const elapsedSec = Math.floor((Date.now() - offerStart) / 1000);
+                const elapsedSec = Math.max(0, Math.floor((Date.now() - offerStart) / 1000));
                 const remaining = Math.max(0, OFFER_TIMEOUT_SECONDS - elapsedSec);
                 const idx = (order.currentDriverIndex || 0) + 1;
                 const total = order.candidateDrivers?.length || 1;
@@ -5533,9 +5802,11 @@
                     : '';
                 const detailEl = document.getElementById('pax-search-detail');
                 if (detailEl) detailEl.innerText = `Menawarkan ke driver terdekat #${idx} dari ${total}${distLabel} (${remaining} detik)...`;
-                if (elapsedSec >= OFFER_TIMEOUT_SECONDS) {
+                const localObservedMs = Date.now() - firstSeen;
+                if (elapsedSec >= (OFFER_TIMEOUT_SECONDS + PAX_WATCHDOG_GRACE_SECONDS) &&
+                    localObservedMs >= (OFFER_TIMEOUT_SECONDS + 2) * 1000) {
                     stopPassengerOfferWatchdog();
-                    advanceOrderToNextDriver(order).catch(() => {});
+                    advanceOrderToNextDriver(order, { fromWatchdog: true, observedAt: firstSeen }).catch(() => {});
                 }
             };
             updateCountdownUI();
@@ -5544,6 +5815,7 @@
 
         function stopPassengerOfferWatchdog() {
             if (paxOfferWatchdogTimer) { clearInterval(paxOfferWatchdogTimer); paxOfferWatchdogTimer = null; }
+            activePaxWatchOfferKey = '';
         }
 
         function listenPassengerReactivatedOrders() {
@@ -5615,7 +5887,13 @@
                     return;
                 }
                 const order = docSnap.data();
-                const prevStatus = appState.activeOrderData?.status;
+                const prevData = appState.activeOrderData;
+                if (docSnap.metadata && docSnap.metadata.fromCache &&
+                    prevData && Number(prevData.reactivatedByAdminAt || 0) > Number(order.reactivatedByAdminAt || 0) &&
+                    ['cancelled', 'no_driver'].includes(order.status)) {
+                    return;
+                }
+                const prevStatus = prevData?.status;
                 const roundTag = order.offerRound ? `-r${order.offerRound}` : '';
                 appState.activeOrderData = order;
                 saveSessionState();
@@ -5697,11 +5975,11 @@
 
         window.cancelPassengerSearch = async (btnEl = null) => {
             if (!appState.activeOrderId) return;
+            const cancellingId = appState.activeOrderId;
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 stopPassengerOfferWatchdog();
                 try {
-                    await ensureFirebaseAuth();
-                    await getPublicDoc('orders', appState.activeOrderId).update({ status: 'cancelled', targetDriverId: null });
+                    await writeOrderDocFast(cancellingId, { status: 'cancelled', targetDriverId: null }, true, 3500);
                 } catch (e) {}
                 appState.activeOrderId = null; appState.activeOrderData = null;
                 saveSessionState();
@@ -5948,6 +6226,7 @@
             if (val === null || val === undefined) return { nullValue: null };
             if (typeof val === 'boolean') return { booleanValue: val };
             if (typeof val === 'number') {
+                if (!Number.isFinite(val)) return { nullValue: null };
                 return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
             }
             if (typeof val === 'string') return { stringValue: val };
@@ -6089,6 +6368,191 @@
                 }
                 throw err;
             }
+        }
+
+        function firstFulfilledPromise(promises) {
+            return new Promise((resolve, reject) => {
+                const list = Array.isArray(promises) ? promises : [];
+                if (list.length === 0) return reject(new Error('No promises provided'));
+                let remaining = list.length;
+                let lastErr = null;
+                let done = false;
+                list.forEach((p) => {
+                    Promise.resolve(p).then(
+                        (val) => {
+                            if (!done) {
+                                done = true;
+                                resolve(val);
+                            }
+                        },
+                        (err) => {
+                            lastErr = err;
+                            remaining -= 1;
+                            if (remaining <= 0 && !done) {
+                                done = true;
+                                reject(lastErr || new Error('All operations failed'));
+                            }
+                        }
+                    );
+                });
+            });
+        }
+
+        async function runFirestoreQueryViaRest(collectionId, fieldPath, op, restValue, limit = 120, timeoutMs = 4500) {
+            const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents:runQuery?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+            const payload = JSON.stringify({
+                structuredQuery: {
+                    from: [{ collectionId }],
+                    where: {
+                        fieldFilter: {
+                            field: { fieldPath },
+                            op,
+                            value: restValue
+                        }
+                    },
+                    limit
+                }
+            });
+            const idToken = await getOptionalFirebaseIdToken();
+            const doFetch = async (useToken) => {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), timeoutMs);
+                try {
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (useToken && idToken) headers['Authorization'] = `Bearer ${idToken}`;
+                    const resp = await fetch(url, { method: 'POST', headers, body: payload, signal: controller.signal });
+                    if (!resp.ok) {
+                        const err = new Error(`HTTP ${resp.status}`);
+                        err.httpStatus = resp.status;
+                        throw err;
+                    }
+                    const rows = await resp.json();
+                    const docs = [];
+                    if (Array.isArray(rows)) {
+                        rows.forEach((row) => {
+                            if (row && row.document) {
+                                const parsed = decodeFirestoreRestDoc(row.document);
+                                if (parsed) docs.push(parsed);
+                            }
+                        });
+                    }
+                    return docs;
+                } finally {
+                    clearTimeout(timer);
+                }
+            };
+            try {
+                return await doFetch(Boolean(idToken));
+            } catch (err) {
+                if (idToken && (err?.httpStatus === 401 || err?.httpStatus === 403)) {
+                    return await doFetch(false);
+                }
+                throw err;
+            }
+        }
+
+        async function raceServerFirestoreQuery(restFn, sdkFn, timeoutMs = 5000) {
+            const restPromise = Promise.resolve().then(restFn);
+            let cacheFallback = null;
+            const sdkServerPromise = db
+                ? Promise.resolve().then(sdkFn).then((snap) => {
+                    const rows = [];
+                    if (snap && typeof snap.forEach === 'function') {
+                        snap.forEach((docSnap) => {
+                            const d = docSnap.data();
+                            if (d) {
+                                if (!d.id && docSnap.id) d.id = docSnap.id;
+                                rows.push(d);
+                            }
+                        });
+                    }
+                    if (snap && snap.metadata && snap.metadata.fromCache) {
+                        cacheFallback = rows;
+                        throw new Error('Cache only');
+                    }
+                    return rows;
+                })
+                : Promise.reject(new Error('No Firestore SDK'));
+            try {
+                return await withTimeoutPromise(
+                    firstFulfilledPromise([restPromise, sdkServerPromise]),
+                    timeoutMs,
+                    'Waktu tunggu server habis.'
+                );
+            } catch (err) {
+                if (cacheFallback !== null) return cacheFallback;
+                throw err;
+            }
+        }
+
+        async function writeOrderDocFast(trxId, orderPayload, isMerge = false, timeoutMs = 5500) {
+            const fields = {};
+            Object.keys(orderPayload).forEach((k) => {
+                if (orderPayload[k] !== undefined) fields[k] = encodeFirestoreRestValue(orderPayload[k]);
+            });
+            const masks = isMerge
+                ? Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&')
+                : '';
+            const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/orders/${encodeURIComponent(trxId)}?key=${encodeURIComponent(firebaseConfig.apiKey)}${masks ? `&${masks}` : ''}`;
+
+            const sendRestOnce = async (perAttemptMs) => {
+                const idToken = await getOptionalFirebaseIdToken();
+                const doPatch = async (useToken) => {
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), perAttemptMs);
+                    try {
+                        const headers = { 'Content-Type': 'application/json' };
+                        if (useToken && idToken) headers['Authorization'] = `Bearer ${idToken}`;
+                        const resp = await fetch(url, {
+                            method: 'PATCH',
+                            headers,
+                            body: JSON.stringify({ fields }),
+                            signal: controller.signal
+                        });
+                        if (!resp.ok) {
+                            const err = new Error(`Gagal mengirim pesanan ke server (HTTP ${resp.status})`);
+                            err.httpStatus = resp.status;
+                            throw err;
+                        }
+                        return true;
+                    } finally {
+                        clearTimeout(timer);
+                    }
+                };
+                try {
+                    return await doPatch(Boolean(idToken));
+                } catch (err) {
+                    if (idToken && (err?.httpStatus === 401 || err?.httpStatus === 403)) {
+                        return await doPatch(false);
+                    }
+                    throw err;
+                }
+            };
+
+            const restWithRetry = async () => {
+                const halfMs = Math.max(2200, Math.floor(timeoutMs * 0.55));
+                try {
+                    return await sendRestOnce(halfMs);
+                } catch (firstErr) {
+                    if (firstErr && firstErr.httpStatus && firstErr.httpStatus >= 400 && firstErr.httpStatus < 500 && firstErr.httpStatus !== 408 && firstErr.httpStatus !== 429) {
+                        throw firstErr;
+                    }
+                    return await sendRestOnce(Math.max(2500, timeoutMs - halfMs + 800));
+                }
+            };
+
+            const sdkPromise = db
+                ? (isMerge
+                    ? getPublicDoc('orders', trxId).set(orderPayload, { merge: true })
+                    : getPublicDoc('orders', trxId).set(orderPayload))
+                : Promise.reject(new Error('No Firestore SDK'));
+            sdkPromise.catch(() => {});
+
+            return await withTimeoutPromise(
+                firstFulfilledPromise([restWithRetry(), sdkPromise]),
+                timeoutMs + 1200,
+                'Koneksi ke server terlalu lambat. Silakan coba klik lagi.'
+            );
         }
 
         let activeGoogleSignInPollTimer = null;
@@ -6950,10 +7414,11 @@
             const assignedDocs = new Map();
             let targetedLoaded = false;
             let assignedLoaded = false;
+            let assignedFromCache = false;
 
             const processDriverOrderMaps = () => {
                 if (!appState.userData || appState.userData.id !== driverId) return;
-                let hasIncoming = false, activeOrderStillValid = false;
+                let hasIncoming = false, activeOrderStillValid = false, sawActiveOrderEnded = false;
 
                 assignedDocs.forEach((order) => {
                     if (order.driverId === driverId && ['accepted', 'arrived'].includes(order.status)) {
@@ -6966,6 +7431,9 @@
                         listenIncomingCalls(order.trxId);
                         if (!document.getElementById('modal-active-detail').classList.contains('hidden')) renderActiveDetailModal(order);
                     }
+                    if (appState.activeOrderId && order.trxId === appState.activeOrderId && ['cancelled', 'completed'].includes(order.status)) {
+                        sawActiveOrderEnded = true;
+                    }
                     if (appState.activeOrderId && order.trxId === appState.activeOrderId && order.status === 'cancelled') {
                         activeOrderStillValid = false;
                         if (unsubGlobalActiveChat) { unsubGlobalActiveChat(); unsubGlobalActiveChat = null; }
@@ -6974,6 +7442,9 @@
                         currentWatchedCallTrxId = null;
                         appState.activeOrderId = null;
                         appState.activeOrderData = null;
+                        appState.userData.isBusy = false;
+                        appState.userData.activeOrderId = null;
+                        writeDriverDocSafe(driverId, { isBusy: false, activeOrderId: null }, true).catch(() => {});
                         saveSessionState();
                         document.getElementById('active-order-drawer').classList.add('hidden');
                         closeModal('modal-active-detail');
@@ -6985,17 +7456,41 @@
                 });
 
                 targetedDocs.forEach((order) => {
+                    if (appState.activeOrderId === order.trxId && order.status === 'searching' && !order.driverId && order.targetDriverId === driverId) {
+                        appState.activeOrderId = null;
+                        appState.activeOrderData = null;
+                        appState.userData.isBusy = false;
+                        appState.userData.activeOrderId = null;
+                        activeOrderStillValid = false;
+                        sawActiveOrderEnded = true;
+                        document.getElementById('active-order-drawer')?.classList.add('hidden');
+                        closeModal('modal-active-detail');
+                        saveSessionState();
+                    }
                     const forceUpdOpen = !document.getElementById('modal-force-update')?.classList.contains('hidden');
-                    if (order.status === 'searching' && order.targetDriverId === driverId && appState.userData.isOnline && !isAccountCurrentlySuspended && !forceUpdOpen && !activeOrderStillValid && !appState.activeOrderId && !isOfferDismissedLocally(order)) {
-                        hasIncoming = true;
-                        const prevInc = appState.incomingOrderData;
-                        const isSameOffer = prevInc &&
-                            prevInc.trxId === order.trxId &&
-                            Number(prevInc.offerSentAt || 0) === Number(order.offerSentAt || 0) &&
-                            Number(prevInc.offerRound || 0) === Number(order.offerRound || 0);
-                        if (!isSameOffer) {
-                            appState.incomingOrderData = order;
-                            showIncomingOrderPopup(order);
+                    const driverHasOngoingOtherOrder = activeOrderStillValid ||
+                        hasOngoingOrderTransaction() ||
+                        Boolean(appState.userData?.isBusy) ||
+                        Boolean(appState.userData?.activeOrderId && appState.userData.activeOrderId !== order.trxId);
+
+                    if (order.status === 'searching' && order.targetDriverId === driverId && !isOfferDismissedLocally(order)) {
+                        if (assignedLoaded && driverHasOngoingOtherOrder && order.trxId !== appState.activeOrderId) {
+                            markOfferDismissedLocally(order);
+                            advanceOrderToNextDriver(order, { explicitDriverReject: true }).catch(() => {});
+                            return;
+                        }
+                        if (assignedLoaded && !driverHasOngoingOtherOrder && appState.userData.isOnline && !isAccountCurrentlySuspended && !forceUpdOpen) {
+                            hasIncoming = true;
+                            const prevInc = appState.incomingOrderData;
+                            const isSameOffer = prevInc &&
+                                prevInc.trxId === order.trxId &&
+                                Number(prevInc.offerSentAt || 0) === Number(order.offerSentAt || 0) &&
+                                Number(prevInc.offerRound || 0) === Number(order.offerRound || 0) &&
+                                Number(prevInc.currentDriverIndex || 0) === Number(order.currentDriverIndex || 0);
+                            if (!isSameOffer) {
+                                appState.incomingOrderData = order;
+                                showIncomingOrderPopup(order);
+                            }
                         }
                     }
                 });
@@ -7004,14 +7499,15 @@
                     if (!appState.userData.isBusy || appState.userData.activeOrderId !== appState.activeOrderId) {
                         appState.userData.isBusy = true;
                         appState.userData.activeOrderId = appState.activeOrderId;
-                        getPublicDoc('drivers', driverId).update({ isBusy: true, activeOrderId: appState.activeOrderId }).catch(() => {});
+                        writeDriverDocSafe(driverId, { isBusy: true, activeOrderId: appState.activeOrderId }, true).catch(() => {});
                     }
                 }
-                if (assignedLoaded && !activeOrderStillValid) {
+                const emptyCacheOnly = assignedFromCache && assignedDocs.size === 0 && !sawActiveOrderEnded;
+                if (assignedLoaded && !activeOrderStillValid && !emptyCacheOnly) {
                     if (appState.userData.isBusy || appState.userData.activeOrderId) {
                         appState.userData.isBusy = false;
                         appState.userData.activeOrderId = null;
-                        getPublicDoc('drivers', driverId).update({ isBusy: false, activeOrderId: null }).catch(() => {});
+                        writeDriverDocSafe(driverId, { isBusy: false, activeOrderId: null }, true).catch(() => {});
                     }
                     if (appState.activeOrderId) {
                         if (unsubGlobalActiveChat) { unsubGlobalActiveChat(); unsubGlobalActiveChat = null; }
@@ -7051,6 +7547,7 @@
 
             unsubDriverAssignedOrders = getPublicCol('orders').where('driverId', '==', driverId).onSnapshot((snapshot) => {
                 assignedLoaded = true;
+                assignedFromCache = Boolean(snapshot.metadata?.fromCache);
                 assignedDocs.clear();
                 snapshot.forEach(docSnap => assignedDocs.set(docSnap.id, docSnap.data()));
                 processDriverOrderMaps();
@@ -7058,28 +7555,59 @@
         }
 
         let activeOfferEffectiveStart = 0;
+        let activeOfferFirstSeenMs = 0;
+        let activeOfferIdentityKey = '';
+        const driverOfferObservedAtMap = new Map();
 
         function stopIncomingOfferCountdown() {
             if (incomingOfferTimer) { clearInterval(incomingOfferTimer); incomingOfferTimer = null; }
             activeOfferTrxId = null;
             activeOfferEffectiveStart = 0;
+            activeOfferFirstSeenMs = 0;
+            activeOfferIdentityKey = '';
         }
 
         function startIncomingOfferCountdown(order, fromNotifClick = false) {
-            const isSameActiveNotifOffer = fromNotifClick && activeOfferTrxId === order.trxId && activeOfferEffectiveStart > 0 && incomingOfferTimer;
-            const preservedStart = isSameActiveNotifOffer ? activeOfferEffectiveStart : 0;
+            const offerKey = getOrderOfferIdentityKey(order);
+            const nowMs = Date.now();
+            if (!driverOfferObservedAtMap.has(offerKey)) {
+                driverOfferObservedAtMap.set(offerKey, nowMs);
+                if (driverOfferObservedAtMap.size > 30) {
+                    const oldestKey = driverOfferObservedAtMap.keys().next().value;
+                    if (oldestKey) driverOfferObservedAtMap.delete(oldestKey);
+                }
+            }
+            const firstSeen = driverOfferObservedAtMap.get(offerKey) || nowMs;
+            const isSameActiveOffer = activeOfferIdentityKey === offerKey && activeOfferEffectiveStart > 0 && incomingOfferTimer;
+            const preservedStart = isSameActiveOffer ? activeOfferEffectiveStart : 0;
             stopIncomingOfferCountdown();
             activeOfferTrxId = order.trxId;
-            const rawStart = order.offerSentAt || Date.now();
-            const minNotifWindowStart = Date.now() - Math.max(0, (OFFER_TIMEOUT_SECONDS - 15) * 1000);
-            const offerStart = preservedStart || (fromNotifClick ? Math.max(rawStart, minNotifWindowStart) : rawStart);
+            activeOfferIdentityKey = offerKey;
+            activeOfferFirstSeenMs = firstSeen;
+
+            const rawStart = Number(order.offerSentAt) || firstSeen;
+            let offerStart = rawStart;
+            if (preservedStart) {
+                offerStart = preservedStart;
+            } else if (fromNotifClick) {
+                const minNotifWindowStart = firstSeen - Math.max(0, (OFFER_TIMEOUT_SECONDS - 15) * 1000);
+                offerStart = Math.min(firstSeen, Math.max(rawStart, minNotifWindowStart));
+            } else if (rawStart > firstSeen) {
+                offerStart = firstSeen;
+            } else if ((firstSeen - rawStart) > 4000) {
+                offerStart = Math.max(rawStart, firstSeen - 1500);
+            }
             activeOfferEffectiveStart = offerStart;
+            const minDisplayHoldMs = fromNotifClick ? 14000 : 17000;
             const badgeEl = document.getElementById('inc-countdown-badge');
             const tick = () => {
                 if (!appState.incomingOrderData || appState.incomingOrderData.trxId !== activeOfferTrxId) return stopIncomingOfferCountdown();
                 const remaining = Math.max(0, OFFER_TIMEOUT_SECONDS - Math.floor((Date.now() - offerStart) / 1000));
                 if (badgeEl) badgeEl.innerText = `${remaining}s`;
-                if (remaining <= 0) { stopIncomingOfferCountdown(); rejectIncomingOrder(); }
+                if (remaining <= 0 && (Date.now() - firstSeen) >= minDisplayHoldMs) {
+                    stopIncomingOfferCountdown();
+                    rejectIncomingOrder(null, firstSeen);
+                }
             };
             tick();
             incomingOfferTimer = setInterval(tick, 1000);
@@ -7176,7 +7704,12 @@
         }
 
         function showIncomingOrderPopup(order, skipSystemNotif = false, fromNotifClick = false) {
-            if (hasOngoingOrderTransaction() && appState.activeOrderId !== order.trxId) {
+            const hasActiveDriverBusyFlag = appState.role === 'driver' && (
+                hasOngoingOrderTransaction() ||
+                Boolean(appState.userData?.isBusy) ||
+                Boolean(appState.userData?.activeOrderId)
+            );
+            if (hasActiveDriverBusyFlag && appState.activeOrderId !== order.trxId && appState.userData?.activeOrderId !== order.trxId) {
                 return;
             }
             dismissStartupLoaderImmediately();
@@ -7251,18 +7784,20 @@
                     const drvFormalPhoto = isSafeImageSrc(resolvedFormalPhoto)
                         ? resolvedFormalPhoto
                         : (isSafeImageSrc(appState.userData?.photoUrl) ? appState.userData.photoUrl : '');
-                    await getPublicDoc('orders', order.trxId).update({
-                        status: 'accepted',
-                        driverId: appState.userData.id,
-                        driverName: appState.userData.name,
-                        driverPlat: appState.userData.plat,
-                        ...(drvFormalPhoto ? { driverPhoto: drvFormalPhoto } : {}),
-                        driverLat: drvLat,
-                        driverLng: drvLng,
-                        driverLocUpdatedAt: Date.now(),
-                        ...(drvFcmToken ? { driverFcmToken: drvFcmToken } : {})
-                    });
-                    getPublicDoc('drivers', appState.userData.id).update({ isBusy: true, activeOrderId: order.trxId }).catch(() => {});
+                    await Promise.all([
+                        writeOrderDocFast(order.trxId, {
+                            status: 'accepted',
+                            driverId: appState.userData.id,
+                            driverName: appState.userData.name,
+                            driverPlat: appState.userData.plat,
+                            ...(drvFormalPhoto ? { driverPhoto: drvFormalPhoto } : {}),
+                            driverLat: drvLat,
+                            driverLng: drvLng,
+                            driverLocUpdatedAt: Date.now(),
+                            ...(drvFcmToken ? { driverFcmToken: drvFcmToken } : {})
+                        }, true, 5500),
+                        writeDriverDocSafe(appState.userData.id, { isBusy: true, activeOrderId: order.trxId }, true).catch(() => {})
+                    ]);
                     appState.userData.isBusy = true;
                     appState.userData.activeOrderId = order.trxId;
                     const acceptedOrderObj = {
@@ -7305,21 +7840,25 @@
             }, { fallbackId: 'btn-accept-order', loadingText: 'Menerima...' });
         };
 
-        window.rejectIncomingOrder = async (btnEl = null) => {
+        window.rejectIncomingOrder = async (btnEl = null, observedAt = 0) => {
             if (!appState.incomingOrderData) return;
+            const capturedObservedAt = observedAt || activeOfferFirstSeenMs || 0;
             window.__notifIncomingTrxId = null;
             stopIncomingOfferCountdown(); stopContinuousRing();
             const order = appState.incomingOrderData;
             markOfferDismissedLocally(order);
+            const advanceOpts = btnEl
+                ? { explicitDriverReject: true, observedAt: capturedObservedAt }
+                : { explicitDriverReject: false, observedAt: capturedObservedAt };
             if (btnEl) {
                 await window.withFirebaseButtonLoading(btnEl, async () => {
                     try {
                         await ensureFirebaseAuth();
-                        await Promise.race([advanceOrderToNextDriver(order), new Promise(r => setTimeout(r, 5000))]);
+                        await Promise.race([advanceOrderToNextDriver(order, advanceOpts), new Promise(r => setTimeout(r, 5000))]);
                     } catch (e) {}
                 }, { fallbackId: 'btn-reject-order', loadingText: 'Menolak...' });
             } else {
-                advanceOrderToNextDriver(order).catch(() => {});
+                advanceOrderToNextDriver(order, advanceOpts).catch(() => {});
             }
             appState.incomingOrderData = null;
             saveSessionState();
@@ -8013,7 +8552,7 @@
             if (!order || order.status !== 'accepted') return;
             showDialog('Batalkan Orderan?', 'Apakah Anda yakin ingin membatalkan orderan ini? Pesanan akan dibatalkan dan ditutup.', 'confirm', async () => {
                 try {
-                    await getPublicDoc('orders', order.trxId).update({ status: 'cancelled', cancelledBy: 'driver', cancelledAt: Date.now() });
+                    await writeOrderDocFast(order.trxId, { status: 'cancelled', cancelledBy: 'driver', cancelledAt: Date.now() }, true, 5500);
                     resolvePartnerFcmToken(order, 'pax').then(paxToken => {
                         if (paxToken) {
                             sendNativeFcmPush(
@@ -8029,7 +8568,7 @@
                 if (appState.userData?.id) {
                     appState.userData.isBusy = false;
                     appState.userData.activeOrderId = null;
-                    getPublicDoc('drivers', appState.userData.id).update({ isBusy: false, activeOrderId: null }).catch(() => {});
+                    await writeDriverDocSafe(appState.userData.id, { isBusy: false, activeOrderId: null }, true).catch(() => {});
                 }
                 if (unsubGlobalActiveChat) { unsubGlobalActiveChat(); unsubGlobalActiveChat = null; }
                 stopPartnerLiveLocationListener();
@@ -8230,13 +8769,15 @@
             const updatePayload = isDelivery
                 ? { status: 'completed', completedAt: Date.now(), deliveryProofSent: true, deliveryProofCount: deliveryProofPhotos.filter(Boolean).length }
                 : { status: 'completed', completedAt: Date.now() };
-            await getPublicDoc('orders', order.trxId).update(updatePayload);
-            await getPublicDoc('drivers', appState.userData.id).update({
-                balance: newBalance,
-                isOnline: newBalance >= 1500 ? appState.userData.isOnline : false,
-                isBusy: false,
-                activeOrderId: null
-            });
+            await Promise.all([
+                writeOrderDocFast(order.trxId, updatePayload, true, 5500),
+                writeDriverDocSafe(appState.userData.id, {
+                    balance: newBalance,
+                    isOnline: newBalance >= 1500 ? appState.userData.isOnline : false,
+                    isBusy: false,
+                    activeOrderId: null
+                }, true)
+            ]);
             resolvePartnerFcmToken(order, 'pax').then(paxToken => {
                 if (paxToken) {
                     sendNativeFcmPush(

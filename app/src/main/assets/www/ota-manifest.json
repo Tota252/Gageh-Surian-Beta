@@ -1,7 +1,7 @@
 {
-  "version": "1.0.4",
+  "version": "1.0.5",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
-  "title": "Pembaruan Driver & Peta",
-  "message": "Wajib foto formal & aktivasi driver, foto driver di chat & transaksi aktif, serta peta OpenStreetMap tampil normal."
+  "title": "Perbaikan Notifikasi Aktivasi Driver",
+  "message": "Pemberitahuan aktivasi akun diterima kini hanya tampil satu kali dan tidak muncul berulang."
 }

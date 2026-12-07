@@ -3372,6 +3372,7 @@
                             if (role === 'driver') {
                                 setPersistentDriverBalance(d.id, Number(d.balance) || 0);
                                 updateDriverUI(appState.userData);
+                                saveSessionState();
                                 if (typeof evaluateDriverActivationLock === 'function') evaluateDriverActivationLock(appState.userData, true);
                             } else {
                                 const nameEl = document.getElementById('pax-display-name');
@@ -5423,12 +5424,14 @@
             document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
             isDriverPendingActivationLocked = false;
             window.syncFloatingCsVisibility();
-            if (wasPending && fromRealtimeUpdate && !isLoggingOut) {
+            const approvedEventKey = `drv-activated-${driver.id}-${Number(driver.activatedAt || 0)}`;
+            if (wasPending && fromRealtimeUpdate && !isLoggingOut && !hasPersistentSeenEvent(approvedEventKey)) {
+                markPersistentSeenEvent(approvedEventKey);
                 triggerFeedback('notify');
                 sendAndroidSystemNotification(
                     'Akun Driver Diaktifkan!',
                     'Permintaan aktivasi akun Anda telah diterima oleh Admin Kontrol. Silakan aktifkan status Online.',
-                    `drv-activated-${driver.id}`,
+                    approvedEventKey,
                     false
                 );
                 showDialog(
@@ -5783,13 +5786,15 @@
                     await ensureFirebaseAuth();
                     const keepApproved = isDriverActivatedByAdmin(appState.userData);
                     const nextActivation = keepApproved ? 'approved' : 'pending';
+                    const nowTs = Date.now();
                     const updateData = {
                         formalPhoto: pendingMissingDriverFormalPhotoDataUrl,
-                        formalPhotoUpdatedAt: Date.now(),
+                        formalPhotoUpdatedAt: nowTs,
+                        ...(keepApproved ? {} : { activationRequestedAt: Number(appState.userData?.activationRequestedAt) || nowTs }),
                         activationStatus: nextActivation,
                         isActivated: keepApproved,
                         isOnline: keepApproved ? !!appState.userData.isOnline : false,
-                        lastSeen: Date.now()
+                        lastSeen: nowTs
                     };
                     await writeDriverDocSafe(appState.userData.id, updateData, true);
                     appState.userData = { ...appState.userData, ...updateData };
@@ -6128,6 +6133,7 @@
                         photoUrl: pendingDriverGoogleAuth.photoUrl || '',
                         formalPhoto,
                         formalPhotoUpdatedAt: Date.now(),
+                        activationRequestedAt: Date.now(),
                         activationStatus: 'pending',
                         isActivated: false,
                         lastLoginMethod: 'google',

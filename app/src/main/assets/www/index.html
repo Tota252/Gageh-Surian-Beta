@@ -4889,7 +4889,20 @@
                     window.__initialBroadcastPromptDone = true;
                     refreshAndShowBroadcastsOnOpen(true);
                 }, 380);
-            }).catch(() => {});
+            }).catch(() => {}).finally(() => {
+                const loaderEl = document.getElementById('app-startup-loader');
+                if (loaderEl) {
+                    loaderEl.style.opacity = '0';
+                    setTimeout(() => loaderEl.classList.add('hidden'), 300);
+                }
+            });
+            setTimeout(() => {
+                const loaderEl = document.getElementById('app-startup-loader');
+                if (loaderEl && !loaderEl.classList.contains('hidden')) {
+                    loaderEl.style.opacity = '0';
+                    setTimeout(() => loaderEl.classList.add('hidden'), 300);
+                }
+            }, 5000);
         }
 
         let unreadActiveChatCount = 0;

@@ -1,7 +1,7 @@
 {
-  "version": "1.0.8",
+  "version": "1.0.9",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
-  "title": "Optimasi Peta OSM, Anti-Crash & Aktivasi Driver",
-  "message": "Perbaikan peta OpenStreetMap tanpa kendala, pencegahan popup aktivasi berulang untuk driver yang sudah disetujui, serta optimasi memori anti-crash."
+  "title": "Optimasi Aktivasi Driver & Peta OSM",
+  "message": "Penyempurnaan mutlak agar akun driver yang sudah disetujui admin tidak pernah menampilkan popup aktivasi/foto formal lagi."
 }

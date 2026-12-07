@@ -5569,6 +5569,13 @@
                 document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
                 return true;
             }
+            if (isDriverActivatedByAdmin(driver)) {
+                document.getElementById('modal-driver-photo-required')?.classList.add('hidden');
+                document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
+                isDriverPendingActivationLocked = false;
+                window.syncFloatingCsVisibility();
+                return false;
+            }
             const wasPending = isDriverPendingActivationLocked;
             if (!hasDriverFormalPhoto(driver)) {
                 isDriverPendingActivationLocked = true;

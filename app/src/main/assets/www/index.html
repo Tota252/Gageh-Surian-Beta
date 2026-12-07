@@ -727,12 +727,20 @@
                     </div>
                 </div>
 
-                <div>
+                <div class="relative">
                     <label class="block text-xs font-bold text-slate-600 mb-1">Titik Tujuan</label>
                     <div class="relative">
                         <i class="fas fa-location-dot text-rose-500 absolute left-3.5 top-3.5 text-sm"></i>
-                        <input type="text" id="order-destination" placeholder="Masukkan lokasi tujuan" class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 focus:outline-none text-sm font-medium">
+                        <input type="text" id="order-destination" autocomplete="off" placeholder="Ketik nama tempat tujuan (contoh: Pasar Surian)..." class="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 focus:outline-none text-sm font-medium">
+                        <button type="button" id="btn-clear-dest" onclick="clearOrderDestinationSelection()" class="hidden absolute right-2.5 top-2.5 w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-xs" title="Hapus tujuan">
+                            <i class="fas fa-times"></i>
+                        </button>
                     </div>
+                    <div id="order-dest-selected-badge" class="hidden mt-1.5 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
+                        <span class="truncate font-semibold"><i class="fas fa-map-pin text-emerald-600 mr-1"></i><span id="order-dest-selected-label">Lokasi peta dipilih</span></span>
+                        <span class="shrink-0 font-bold text-emerald-700"><i class="fas fa-circle-check mr-0.5"></i>Siap Navigasi</span>
+                    </div>
+                    <div id="order-dest-suggestions" class="hidden mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl max-h-56 overflow-y-auto divide-y divide-slate-100 z-30 relative"></div>
                 </div>
 
                 <div>
@@ -771,13 +779,18 @@
                     <p id="inc-pickup" class="text-xs font-semibold text-slate-800">-</p>
                 </div>
                 <div>
-                    <p class="text-[10px] font-bold uppercase text-rose-500">Titik Tujuan</p>
-                    <p id="inc-destination" class="text-xs font-semibold text-slate-800">-</p>
+                    <div class="flex items-center justify-between gap-2 mb-0.5">
+                        <p class="text-[10px] font-bold uppercase text-rose-500">Titik Tujuan</p>
+                        <button type="button" onclick="openDestinationGoogleMapsNav('incoming')" class="text-[10px] font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1">
+                            <i class="fas fa-diamond-turn-right"></i> Navigasi Tujuan
+                        </button>
+                    </div>
+                    <p id="inc-destination" onclick="openDestinationGoogleMapsNav('incoming')" class="text-xs font-semibold text-blue-700 underline decoration-blue-300 underline-offset-2 cursor-pointer">-</p>
                 </div>
                 <div class="pt-1 flex items-center justify-between">
                     <span class="text-[11px] text-slate-500 font-mono" id="inc-coords">0.0000, 0.0000</span>
                     <button type="button" onclick="openGoogleMapsNav('incoming')" class="text-xs bg-blue-100 text-blue-700 font-bold px-2.5 py-1 rounded-lg hover:bg-blue-200">
-                        <i class="fas fa-diamond-turn-right mr-1"></i> Cek Peta
+                        <i class="fas fa-diamond-turn-right mr-1"></i> Peta Jemput
                     </button>
                 </div>
             </div>
@@ -832,13 +845,21 @@
                 </div>
                 <div class="text-xs space-y-1.5 text-slate-700">
                     <p class="truncate"><i class="fas fa-circle-dot text-emerald-600 w-4"></i> <span id="act-pickup" class="font-semibold">-</span></p>
-                    <p class="truncate"><i class="fas fa-location-dot text-rose-500 w-4"></i> <span id="act-destination" class="font-semibold">-</span></p>
+                    <div id="act-dest-row" onclick="if(appState.role==='driver') openDestinationGoogleMapsNav('active')" class="flex items-center justify-between gap-2 min-w-0">
+                        <p class="truncate min-w-0 flex-1"><i class="fas fa-location-dot text-rose-500 w-4"></i> <span id="act-destination" class="font-semibold">-</span></p>
+                        <span id="act-dest-map-badge" class="hidden shrink-0 text-[10px] font-extrabold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full"><i class="fas fa-diamond-turn-right mr-1"></i>Maps</span>
+                    </div>
                 </div>
-                <div class="mt-2.5 flex items-center justify-between pt-2 border-t border-emerald-200/60">
-                    <span id="act-trx-id" class="text-[10px] font-mono text-slate-500">TRX: -</span>
-                    <button type="button" onclick="openGoogleMapsNav('active')" class="text-[11px] bg-blue-600 hover:bg-blue-700 text-white font-bold px-2.5 py-1 rounded-lg shadow flex items-center gap-1.5">
-                        <i class="fas fa-location-arrow"></i> Buka Navigasi
-                    </button>
+                <div class="mt-2.5 flex items-center justify-between gap-2 pt-2 border-t border-emerald-200/60">
+                    <span id="act-trx-id" class="text-[10px] font-mono text-slate-500 truncate">TRX: -</span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="openGoogleMapsNav('active')" class="text-[11px] bg-blue-600 hover:bg-blue-700 text-white font-bold px-2.5 py-1 rounded-lg shadow flex items-center gap-1">
+                            <i class="fas fa-location-arrow"></i> Jemput
+                        </button>
+                        <button type="button" id="btn-nav-destination" onclick="openDestinationGoogleMapsNav('active')" class="hidden text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded-lg shadow flex items-center gap-1">
+                            <i class="fas fa-flag-checkered"></i> Tujuan
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -3370,15 +3391,22 @@
                     if (role === 'driver') {
                         tasks.push(getPublicCol('orders').where('driverId', '==', userId).get().catch(() => null));
                         tasks.push(getPublicCol('orders').where('targetDriverId', '==', userId).get().catch(() => null));
+                        tasks.push(runFirestoreQueryViaRest('drivers', 'id', 'EQUAL', { stringValue: String(userId) }, 1, 3500).then(arr => (Array.isArray(arr) && arr[0]) ? arr[0] : null).catch(() => null));
                     } else {
                         tasks.push(getPublicCol('orders').where('paxId', '==', userId).get().catch(() => null));
                         tasks.push(Promise.resolve(null));
+                        tasks.push(Promise.resolve(null));
                     }
 
-                    const [profSnap, ownedOrdersSnap, targetedOrdersSnap] = await Promise.all(tasks);
+                    const [profSnap, ownedOrdersSnap, targetedOrdersSnap, restDriverDoc] = await Promise.all(tasks);
 
-                    if (profSnap && profSnap.exists) {
-                        const d = profSnap.data();
+                    const profFromCache = Boolean(profSnap?.metadata?.fromCache);
+                    const serverDriverObj = restDriverDoc || (profSnap && profSnap.exists && !profFromCache ? profSnap.data() : null);
+                    const resolvedProfileObj = serverDriverObj || (profSnap && profSnap.exists ? profSnap.data() : null);
+
+                    if (resolvedProfileObj) {
+                        const d = resolvedProfileObj;
+                        const isLiveServerProfile = role !== 'driver' || Boolean(serverDriverObj);
                         if (isAccountSuspendedData(d)) {
                             if (role === 'driver') d.isOnline = false;
                             appState.userData = { ...appState.userData, ...d };
@@ -3388,19 +3416,43 @@
                         } else {
                             clearAccountSuspendedLock(true);
                             const nextServer = d.server ? String(d.server).trim() : (appState.userData.server || DEFAULT_ACCOUNT_SERVER);
-                            appState.userData = { ...appState.userData, ...d, server: nextServer };
+                            const localAct = role === 'driver' ? getLocalDriverApprovalState(d.id) : null;
+                            const keepCachedApproval = !isLiveServerProfile && (isDriverActivatedByAdmin(appState.userData) || Boolean(localAct?.approved));
+                            const mergedProf = {
+                                ...appState.userData,
+                                ...d,
+                                server: nextServer,
+                                ...(keepCachedApproval ? { activationStatus: 'approved', isActivated: true } : {})
+                            };
+                            if (role === 'driver') {
+                                if (isSafeImageSrc(d.formalPhoto)) {
+                                    driverPhotoCache.set(d.id, d.formalPhoto);
+                                    mergedProf.hasFormalPhotoCached = true;
+                                } else if (d.formalPhoto === '' && isLiveServerProfile) {
+                                    driverPhotoCache.delete(d.id);
+                                    mergedProf.hasFormalPhotoCached = false;
+                                } else if (appState.userData?.hasFormalPhotoCached || localAct?.hasPhoto) {
+                                    mergedProf.hasFormalPhotoCached = true;
+                                }
+                            }
+                            appState.userData = mergedProf;
                             appState.location.server = nextServer;
                             window.__appUserDataForCs = appState.userData;
                             if (role === 'driver') {
-                                hasInitialFirebaseDriverSync = true;
-                                if (isSafeImageSrc(d.formalPhoto)) {
-                                    driverPhotoCache.set(d.id, d.formalPhoto);
-                                    appState.userData.hasFormalPhotoCached = true;
+                                if (isLiveServerProfile) {
+                                    hasInitialFirebaseDriverSync = true;
+                                    setLocalDriverApprovalState(
+                                        d.id,
+                                        d.activationStatus === 'approved' || d.isActivated === true,
+                                        hasDriverFormalPhoto(appState.userData)
+                                    );
                                 }
                                 setPersistentDriverBalance(d.id, Number(d.balance) || 0);
                                 updateDriverUI(appState.userData);
                                 saveSessionState();
-                                if (typeof evaluateDriverActivationLock === 'function') evaluateDriverActivationLock(appState.userData, true);
+                                if (typeof evaluateDriverActivationLock === 'function') {
+                                    evaluateDriverActivationLock(appState.userData, isLiveServerProfile);
+                                }
                             } else {
                                 const nameEl = document.getElementById('pax-display-name');
                                 if (nameEl && d.name) nameEl.innerText = d.name;
@@ -4340,6 +4392,7 @@
                 armada: armadaChecked ? armadaChecked.value : 'Bike',
                 pickup: pickupEl ? pickupEl.value : '',
                 destination: destEl ? destEl.value : '',
+                destinationMeta: selectedOrderDestination ? { ...selectedOrderDestination } : null,
                 fare: fareEl ? fareEl.value : ''
             };
         }
@@ -5003,6 +5056,9 @@
                 const fEl = document.getElementById('order-fare');
                 if (pEl && d.pickup) pEl.value = d.pickup;
                 if (dEl && d.destination) dEl.value = d.destination;
+                if (d.destinationMeta && typeof applySelectedOrderDestinationMeta === 'function') {
+                    applySelectedOrderDestinationMeta(d.destinationMeta, false);
+                }
                 if (fEl && d.fare) fEl.value = d.fare;
                 if (d.armada) {
                     const radio = document.querySelector(`input[name="delivery-armada"][value="${d.armada}"]`);
@@ -5413,6 +5469,8 @@
             if (serviceType === 'Bike') { iconBox.innerHTML = '<i class="fas fa-motorcycle"></i>'; delivBox.classList.add('hidden'); }
             else if (serviceType === 'Cars') { iconBox.innerHTML = '<i class="fas fa-car"></i>'; delivBox.classList.add('hidden'); }
             else { iconBox.innerHTML = '<i class="fas fa-box-open"></i>'; delivBox.classList.remove('hidden'); }
+            if (typeof hideDestinationSuggestions === 'function') hideDestinationSuggestions();
+            if (typeof syncOrderDestinationSelectionUI === 'function') syncOrderDestinationSelectionUI();
             openModal('modal-order-form');
             if (typeof window.refreshLocation === 'function') window.refreshLocation(false);
             prefetchOrderSearchContext();
@@ -5590,10 +5648,20 @@
                     });
                     const paxFcmToken = getNativeFcmToken() || String((appState.userData && appState.userData.fcmToken) || '').trim();
                     const nowMs = Date.now();
+                    const destMeta = (selectedOrderDestination && isValidMapCoord(selectedOrderDestination.lat, selectedOrderDestination.lng))
+                        ? selectedOrderDestination
+                        : null;
                     const orderData = {
                         trxId, paxId: appState.userData.id, paxName: appState.userData.name, paxLat, paxLng,
                         server: paxServer, kecamatan: currentLocLabel, currentLocation: currentLocLabel,
                         serviceType: appState.selectedService, vehicleNeeded, pickup, destination, fare,
+                        ...(destMeta ? {
+                            destLat: Number(destMeta.lat),
+                            destLng: Number(destMeta.lng),
+                            destPlaceName: String(destMeta.name || destination),
+                            destPlaceAddress: String(destMeta.address || destination),
+                            ...(destMeta.placeId ? { destPlaceId: String(destMeta.placeId) } : {})
+                        } : {}),
                         status: 'searching', candidateDrivers: candidateDriverIds, currentDriverIndex: 0,
                         targetDriverId: candidateDriverIds[0], offerSentAt: nowMs,
                         driverId: null, driverName: null, driverPlat: null, createdAt: nowMs,
@@ -5603,6 +5671,7 @@
                     };
 
                     await writeOrderDocFast(trxId, orderData, false, 5500);
+                    if (typeof clearOrderDestinationSelection === 'function') clearOrderDestinationSelection(false);
 
                     appState.activeOrderId = trxId;
                     appState.activeOrderData = orderData;
@@ -6015,10 +6084,39 @@
             return '';
         }
 
+        function getLocalDriverApprovalState(driverId) {
+            const id = String(driverId || '').trim();
+            if (!id) return null;
+            try {
+                const raw = localStorage.getItem(`gageh_drv_act_cache_v1_${id}`);
+                if (!raw) return null;
+                return JSON.parse(raw);
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function setLocalDriverApprovalState(driverId, approved, hasPhoto) {
+            const id = String(driverId || '').trim();
+            if (!id) return;
+            try {
+                localStorage.setItem(`gageh_drv_act_cache_v1_${id}`, JSON.stringify({
+                    approved: Boolean(approved),
+                    hasPhoto: Boolean(hasPhoto),
+                    updatedAt: Date.now()
+                }));
+            } catch (_) {}
+        }
+
         function hasDriverFormalPhoto(driver) {
             if (!driver) return false;
             if (isSafeImageSrc(driver.formalPhoto)) return true;
             if (driver.formalPhoto === '[CACHED_PHOTO]' && driver.hasFormalPhotoCached) return true;
+            if (driver.formalPhoto === '[CACHED_PHOTO]') {
+                const localAct = getLocalDriverApprovalState(driver.id);
+                if (localAct && localAct.hasPhoto) return true;
+            }
+            if (driver.hasFormalPhotoCached && driver.formalPhoto !== '') return true;
             if (driver.id && isSafeImageSrc(driverPhotoCache.get(driver.id))) return true;
             return false;
         }
@@ -6101,14 +6199,22 @@
                 document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
                 return true;
             }
-            if (isDriverActivatedByAdmin(driver)) {
+            if (isDriverActivatedByAdmin(driver) || (appState.userData && appState.userData.id === driver.id && isDriverActivatedByAdmin(appState.userData))) {
+                document.getElementById('modal-driver-photo-required')?.classList.add('hidden');
+                document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
+                isDriverPendingActivationLocked = false;
+                setLocalDriverApprovalState(driver.id, true, hasDriverFormalPhoto(driver));
+                window.syncFloatingCsVisibility();
+                return false;
+            }
+            if (!hasInitialFirebaseDriverSync) {
                 document.getElementById('modal-driver-photo-required')?.classList.add('hidden');
                 document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
                 isDriverPendingActivationLocked = false;
                 window.syncFloatingCsVisibility();
                 return false;
             }
-            if (!fromRealtimeUpdate && !hasInitialFirebaseDriverSync) {
+            if (!fromRealtimeUpdate && getLocalDriverApprovalState(driver.id)?.approved) {
                 document.getElementById('modal-driver-photo-required')?.classList.add('hidden');
                 document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
                 isDriverPendingActivationLocked = false;
@@ -6715,6 +6821,7 @@
                     hasInitialFirebaseDriverSync = true;
                     appState.userData = { ...appState.userData, ...updateData, hasFormalPhotoCached: true };
                     driverPhotoCache.set(appState.userData.id, pendingMissingDriverFormalPhotoDataUrl);
+                    setLocalDriverApprovalState(appState.userData.id, keepApproved, true);
                     pendingMissingDriverFormalPhotoDataUrl = '';
                     pendingMissingDriverFormalPhotoFileName = '';
                     saveSessionState();
@@ -6936,6 +7043,11 @@
                 driverPhotoCache.set(mergedDriver.id, mergedDriver.formalPhoto);
                 mergedDriver.hasFormalPhotoCached = true;
             }
+            setLocalDriverApprovalState(
+                mergedDriver.id,
+                isDriverActivatedByAdmin(mergedDriver),
+                hasDriverFormalPhoto(mergedDriver)
+            );
             setPersistentDriverBalance(mergedDriver.id, Number(mergedDriver.balance) || 0);
             appState.role = 'driver';
             appState.userData = mergedDriver;
@@ -7217,20 +7329,42 @@
                 if (isLoggingOut) return;
                 if (!docSnap.exists) return handleAccountDeletedByAdmin();
                 const freshData = docSnap.data();
-                hasInitialFirebaseDriverSync = true;
+                const snapFromCache = Boolean(docSnap.metadata?.fromCache);
+                if (!snapFromCache) {
+                    hasInitialFirebaseDriverSync = true;
+                }
+                const localAct = getLocalDriverApprovalState(freshData.id);
+                const hadPhotoBefore = Boolean(
+                    appState.userData?.id === freshData.id &&
+                    (appState.userData?.hasFormalPhotoCached || driverPhotoCache.has(freshData.id) || localAct?.hasPhoto)
+                );
                 if (freshData.id && isSafeImageSrc(freshData.formalPhoto)) {
                     driverPhotoCache.set(freshData.id, freshData.formalPhoto);
+                } else if (freshData.formalPhoto === '' && !snapFromCache && freshData.id) {
+                    driverPhotoCache.delete(freshData.id);
                 }
                 const suspendedNow = isAccountSuspendedData(freshData);
                 if (!suspendedNow && (freshData.deletedByAdmin || freshData.status === 'deleted')) return handleAccountDeletedByAdmin();
                 const nextBalance = Number(freshData.balance) || 0;
                 const knownPrev = getPersistentDriverBalance(freshData.id, nextBalance);
                 const nextServer = freshData.server ? String(freshData.server).trim() : (appState.userData?.server || DEFAULT_ACCOUNT_SERVER);
+                const keepCachedApproval = snapFromCache && (
+                    isDriverActivatedByAdmin(appState.userData) || Boolean(localAct?.approved)
+                );
+                const preservePhotoFlag = isSafeImageSrc(freshData.formalPhoto) || (freshData.formalPhoto !== '' && hadPhotoBefore);
                 appState.userData = {
                     ...freshData,
                     server: nextServer,
-                    ...(isSafeImageSrc(freshData.formalPhoto) ? { hasFormalPhotoCached: true } : {})
+                    ...(keepCachedApproval ? { activationStatus: 'approved', isActivated: true } : {}),
+                    ...(preservePhotoFlag ? { hasFormalPhotoCached: true } : {})
                 };
+                if (!snapFromCache) {
+                    setLocalDriverApprovalState(
+                        freshData.id,
+                        freshData.activationStatus === 'approved' || freshData.isActivated === true,
+                        hasDriverFormalPhoto(appState.userData)
+                    );
+                }
                 window.__appUserDataForCs = appState.userData;
                 appState.location.server = nextServer;
                 if (suspendedNow) {
@@ -7239,13 +7373,13 @@
                 } else {
                     clearAccountSuspendedLock(true);
                 }
-                const lockedByActivation = evaluateDriverActivationLock(appState.userData, !isInitialDriverDocSnap);
+                const lockedByActivation = evaluateDriverActivationLock(appState.userData, !snapFromCache && !isInitialDriverDocSnap);
                 evaluateAdminUpdateState();
                 saveSessionState();
                 updateDriverUI(appState.userData);
                 applyLocationToUI(getCurrentLocationLabel(), false);
                 if (suspendedNow || lockedByActivation) {
-                    isInitialDriverDocSnap = false;
+                    if (!snapFromCache) isInitialDriverDocSnap = false;
                     return;
                 }
                 if (isInitialDriverDocSnap) {
@@ -8526,23 +8660,35 @@
 
         function renderActiveDetailModal(order) {
             const cancelBtn = document.getElementById('btn-driver-cancel-order');
+            const destNavBtn = document.getElementById('btn-nav-destination');
+            const destMapBadge = document.getElementById('act-dest-map-badge');
+            const destRow = document.getElementById('act-dest-row');
+            const destTextEl = document.getElementById('act-destination');
             if (appState.role === 'driver') {
                 document.getElementById('act-partner-name').innerText = order.paxName;
                 document.getElementById('act-partner-sub').innerText = `Penumpang • ${order.currentLocation || order.kecamatan || getCurrentLocationLabel()}`;
                 document.getElementById('driver-swipe-controls').classList.remove('hidden');
                 if (cancelBtn) cancelBtn.classList.toggle('hidden', order.status !== 'accepted');
+                if (destNavBtn) destNavBtn.classList.remove('hidden');
+                if (destMapBadge) destMapBadge.classList.remove('hidden');
+                if (destRow) destRow.classList.add('cursor-pointer', 'hover:opacity-80');
+                if (destTextEl) destTextEl.className = 'font-bold text-blue-700 underline decoration-blue-300 underline-offset-2';
                 setupDriverSwipeAction(order);
             } else {
                 document.getElementById('act-partner-name').innerText = order.driverName || 'Mitra Driver';
                 document.getElementById('act-partner-sub').innerText = `${order.driverPlat || ''} • ID: ${order.driverId || ''}`;
                 document.getElementById('driver-swipe-controls').classList.add('hidden');
                 if (cancelBtn) cancelBtn.classList.add('hidden');
+                if (destNavBtn) destNavBtn.classList.add('hidden');
+                if (destMapBadge) destMapBadge.classList.add('hidden');
+                if (destRow) destRow.classList.remove('cursor-pointer', 'hover:opacity-80');
+                if (destTextEl) destTextEl.className = 'font-semibold';
             }
             syncChatDrawerPartnerHeader(order);
             document.getElementById('act-status-badge').innerText = order.status === 'arrived' ? 'Sudah Sampai Jemput' : 'Menuju Lokasi Jemput';
             document.getElementById('act-fare-display').innerText = `Rp ${formatRupiah(order.fare)}`;
             document.getElementById('act-pickup').innerText = order.pickup;
-            document.getElementById('act-destination').innerText = order.destination;
+            if (destTextEl) destTextEl.innerText = order.destination;
             document.getElementById('act-trx-id').innerText = `ID TRX: ${order.trxId}`;
             updateActiveOsmMap(order);
         }
@@ -8593,6 +8739,578 @@
             }
             window.open(mapsUrl, '_blank');
         };
+
+        window.openDestinationGoogleMapsNav = (source) => {
+            const order = source === 'incoming' ? appState.incomingOrderData : appState.activeOrderData;
+            if (!order) return;
+            const hasDestCoords = isValidMapCoord(order.destLat, order.destLng);
+            let mapsUrl = '';
+            if (hasDestCoords) {
+                mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${Number(order.destLat)},${Number(order.destLng)}`;
+                if (order.destPlaceId) {
+                    mapsUrl += `&destination_place_id=${encodeURIComponent(String(order.destPlaceId))}`;
+                }
+            } else {
+                const rawDest = String(order.destPlaceAddress || order.destination || '').trim();
+                if (!rawDest) return;
+                const kecHint = String(order.kecamatan || order.currentLocation || '').trim();
+                const fullQuery = (kecHint && !rawDest.toLowerCase().includes(kecHint.toLowerCase()))
+                    ? `${rawDest}, ${kecHint}, Sumatera Barat`
+                    : `${rawDest}, Indonesia`;
+                mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullQuery)}`;
+            }
+            if (hasNativeAndroidBridge() && typeof window.AndroidBridge.openExternalUrl === 'function') {
+                window.AndroidBridge.openExternalUrl(mapsUrl);
+                return;
+            }
+            window.open(mapsUrl, '_blank');
+        };
+
+        // =========================================================================
+        // SARAN TEMPAT TUJUAN (GOOGLE MAPS PLACES + PENCARIAN PETA GRATIS)
+        // =========================================================================
+        let selectedOrderDestination = null;
+        let destSearchDebounceTimer = null;
+        let destSearchRequestSeq = 0;
+        let lastDestSuggestions = [];
+        let loadedGoogleMapsApiKey = '';
+        let googleMapsSdkPromise = null;
+        let googlePlacesDummyNode = null;
+
+        function getConfiguredGoogleMapsApiKey() {
+            const cfgMaps = globalConfigUpdateDocs['app_config:maps_config'];
+            const cfgOta = globalConfigUpdateDocs['app_config:web_ota'];
+            const raw = cfgMaps?.googleMapsApiKey || cfgMaps?.apiKey || cfgOta?.googleMapsApiKey || '';
+            return String(raw || '').trim();
+        }
+
+        function ensureGooglePlacesSdk(apiKey) {
+            const key = String(apiKey || '').trim();
+            if (!key) return Promise.resolve(false);
+            if (window.google?.maps?.places?.AutocompleteService && loadedGoogleMapsApiKey === key) {
+                return Promise.resolve(true);
+            }
+            if (googleMapsSdkPromise && loadedGoogleMapsApiKey === key) {
+                return googleMapsSdkPromise;
+            }
+            loadedGoogleMapsApiKey = key;
+            googleMapsSdkPromise = new Promise((resolve) => {
+                const existing = document.getElementById('gs-google-maps-places-sdk');
+                if (existing) existing.remove();
+                const script = document.createElement('script');
+                script.id = 'gs-google-maps-places-sdk';
+                script.async = true;
+                script.defer = true;
+                script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=places&language=id&region=ID`;
+                const timeoutId = setTimeout(() => resolve(Boolean(window.google?.maps?.places?.AutocompleteService)), 4500);
+                script.onload = () => {
+                    clearTimeout(timeoutId);
+                    resolve(Boolean(window.google?.maps?.places?.AutocompleteService));
+                };
+                script.onerror = () => {
+                    clearTimeout(timeoutId);
+                    resolve(false);
+                };
+                document.head.appendChild(script);
+            });
+            return googleMapsSdkPromise;
+        }
+
+        function getGooglePlacesServiceNode() {
+            if (!googlePlacesDummyNode) {
+                googlePlacesDummyNode = document.createElement('div');
+            }
+            return googlePlacesDummyNode;
+        }
+
+        function syncOrderDestinationSelectionUI() {
+            const destInput = document.getElementById('order-destination');
+            const badge = document.getElementById('order-dest-selected-badge');
+            const badgeLabel = document.getElementById('order-dest-selected-label');
+            const clearBtn = document.getElementById('btn-clear-dest');
+            if (clearBtn && destInput) {
+                clearBtn.classList.toggle('hidden', !destInput.value.trim());
+            }
+            if (badge && badgeLabel) {
+                if (selectedOrderDestination && isValidMapCoord(selectedOrderDestination.lat, selectedOrderDestination.lng)) {
+                    badgeLabel.innerText = selectedOrderDestination.name || selectedOrderDestination.label || 'Titik peta dipilih';
+                    badge.classList.remove('hidden');
+                } else {
+                    badge.classList.add('hidden');
+                }
+            }
+        }
+
+        function applySelectedOrderDestinationMeta(meta, shouldPersist = true) {
+            if (!meta || !isValidMapCoord(meta.lat, meta.lng)) return;
+            selectedOrderDestination = {
+                name: String(meta.name || '').trim(),
+                label: String(meta.label || meta.name || '').trim(),
+                address: String(meta.address || meta.label || '').trim(),
+                lat: Number(meta.lat),
+                lng: Number(meta.lng),
+                placeId: meta.placeId ? String(meta.placeId) : '',
+                source: String(meta.source || 'map')
+            };
+            syncOrderDestinationSelectionUI();
+            if (shouldPersist) scheduleDraftPersist();
+        }
+
+        window.clearOrderDestinationSelection = (clearInput = true) => {
+            selectedOrderDestination = null;
+            if (clearInput) {
+                const destInput = document.getElementById('order-destination');
+                if (destInput) destInput.value = '';
+            }
+            hideDestinationSuggestions();
+            syncOrderDestinationSelectionUI();
+            scheduleDraftPersist();
+        };
+
+        function hideDestinationSuggestions() {
+            const box = document.getElementById('order-dest-suggestions');
+            if (box) box.classList.add('hidden');
+        }
+
+        function renderDestinationSuggestionsLoading() {
+            const box = document.getElementById('order-dest-suggestions');
+            if (!box) return;
+            box.innerHTML = `<div class="px-3.5 py-3 text-xs text-slate-500 flex items-center gap-2"><i class="fas fa-circle-notch fa-spin text-emerald-600"></i><span>Mencari saran lokasi...</span></div>`;
+            box.classList.remove('hidden');
+        }
+
+        function renderDestinationSuggestions(items) {
+            const box = document.getElementById('order-dest-suggestions');
+            if (!box) return;
+            lastDestSuggestions = Array.isArray(items) ? items : [];
+            if (lastDestSuggestions.length === 0) {
+                box.classList.add('hidden');
+                box.innerHTML = '';
+                return;
+            }
+            box.innerHTML = lastDestSuggestions.map((item, idx) => {
+                const subText = item.secondaryText ? `<p class="text-[11px] text-slate-500 truncate mt-0.5">${escapeHtml(item.secondaryText)}</p>` : '';
+                const iconCls = item.source === 'google' ? 'fa-map-location-dot text-blue-600' : 'fa-location-dot text-rose-500';
+                return `
+                    <button type="button" onclick="selectDestinationSuggestion(${idx})" class="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50 active:bg-emerald-100 transition flex items-start gap-2.5">
+                        <span class="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center shrink-0 mt-0.5">
+                            <i class="fas ${iconCls} text-xs"></i>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-extrabold text-slate-800 truncate">${escapeHtml(item.mainText || item.label)}</p>
+                            ${subText}
+                        </div>
+                    </button>
+                `;
+            }).join('');
+            box.classList.remove('hidden');
+        }
+
+        async function queryGooglePlacesNewRest(query, apiKey) {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 3800);
+            try {
+                const body = {
+                    input: query,
+                    languageCode: 'id',
+                    regionCode: 'ID',
+                    includedRegionCodes: ['id']
+                };
+                const paxLat = Number(appState.location?.lat);
+                const paxLng = Number(appState.location?.lng);
+                if (isValidMapCoord(paxLat, paxLng)) {
+                    body.locationBias = {
+                        circle: {
+                            center: { latitude: paxLat, longitude: paxLng },
+                            radius: 45000.0
+                        }
+                    };
+                    body.origin = { latitude: paxLat, longitude: paxLng };
+                }
+                const resp = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
+                    method: 'POST',
+                    signal: ctrl.signal,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Goog-Api-Key': apiKey,
+                        'X-Goog-FieldMask': 'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat.mainText.text,suggestions.placePrediction.structuredFormat.secondaryText.text'
+                    },
+                    body: JSON.stringify(body)
+                });
+                if (!resp.ok) return null;
+                const data = await resp.json();
+                const rows = Array.isArray(data?.suggestions) ? data.suggestions : [];
+                const mapped = rows
+                    .map(s => s?.placePrediction)
+                    .filter(Boolean)
+                    .slice(0, 6)
+                    .map((p) => {
+                        const mainText = String(p.structuredFormat?.mainText?.text || p.text?.text || '').trim();
+                        const secondaryText = String(p.structuredFormat?.secondaryText?.text || '').trim();
+                        return {
+                            source: 'google',
+                            googleApiMode: 'new',
+                            placeId: String(p.placeId || '').trim(),
+                            mainText,
+                            secondaryText,
+                            label: String(p.text?.text || (secondaryText ? `${mainText}, ${secondaryText}` : mainText)).trim(),
+                            lat: null,
+                            lng: null
+                        };
+                    })
+                    .filter(item => item.mainText);
+                return mapped.length > 0 ? mapped : null;
+            } catch (_) {
+                return null;
+            } finally {
+                clearTimeout(t);
+            }
+        }
+
+        async function fetchGooglePlaceNewDetails(placeId, apiKey) {
+            if (!placeId || !apiKey) return null;
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 3800);
+            try {
+                const resp = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=id`, {
+                    method: 'GET',
+                    signal: ctrl.signal,
+                    headers: {
+                        'X-Goog-Api-Key': apiKey,
+                        'X-Goog-FieldMask': 'id,displayName,formattedAddress,location'
+                    }
+                });
+                if (!resp.ok) return null;
+                const place = await resp.json();
+                const lat = Number(place?.location?.latitude);
+                const lng = Number(place?.location?.longitude);
+                if (!isValidMapCoord(lat, lng)) return null;
+                return {
+                    name: String(place.displayName?.text || '').trim(),
+                    address: String(place.formattedAddress || place.displayName?.text || '').trim(),
+                    lat,
+                    lng,
+                    placeId: String(place.id || placeId)
+                };
+            } catch (_) {
+                return null;
+            } finally {
+                clearTimeout(t);
+            }
+        }
+
+        async function queryGooglePlaceSuggestions(query) {
+            const apiKey = getConfiguredGoogleMapsApiKey();
+            if (!apiKey) return null;
+
+            const newRestResults = await queryGooglePlacesNewRest(query, apiKey);
+            if (newRestResults && newRestResults.length > 0) {
+                return newRestResults;
+            }
+
+            const sdkOk = await ensureGooglePlacesSdk(apiKey);
+            if (!sdkOk || !window.google?.maps?.places) return null;
+
+            if (typeof window.google.maps.places.AutocompleteSuggestion?.fetchAutocompleteSuggestions === 'function') {
+                try {
+                    const req = {
+                        input: query,
+                        includedRegionCodes: ['id'],
+                        language: 'id'
+                    };
+                    const paxLat = Number(appState.location?.lat);
+                    const paxLng = Number(appState.location?.lng);
+                    if (isValidMapCoord(paxLat, paxLng)) {
+                        req.locationBias = { center: { lat: paxLat, lng: paxLng }, radius: 45000 };
+                    }
+                    const { suggestions } = await window.google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions(req);
+                    if (Array.isArray(suggestions) && suggestions.length > 0) {
+                        return suggestions.slice(0, 6).map(s => {
+                            const p = s.placePrediction;
+                            const mainText = String(p?.mainText?.text || p?.text?.text || '').trim();
+                            const secondaryText = String(p?.secondaryText?.text || '').trim();
+                            return {
+                                source: 'google',
+                                googleApiMode: 'new',
+                                placeId: String(p?.placeId || '').trim(),
+                                mainText,
+                                secondaryText,
+                                label: String(p?.text?.text || mainText).trim(),
+                                lat: null,
+                                lng: null
+                            };
+                        }).filter(x => x.mainText);
+                    }
+                } catch (_) {}
+            }
+
+            if (!window.google?.maps?.places?.AutocompleteService) return null;
+            return await new Promise((resolve) => {
+                try {
+                    const service = new window.google.maps.places.AutocompleteService();
+                    const req = {
+                        input: query,
+                        componentRestrictions: { country: 'id' }
+                    };
+                    const paxLat = Number(appState.location?.lat);
+                    const paxLng = Number(appState.location?.lng);
+                    if (isValidMapCoord(paxLat, paxLng) && window.google?.maps?.LatLng) {
+                        req.location = new window.google.maps.LatLng(paxLat, paxLng);
+                        req.radius = 45000;
+                    }
+                    service.getPlacePredictions(req, (predictions, status) => {
+                        if (status !== window.google.maps.places.PlacesServiceStatus.OK || !Array.isArray(predictions) || predictions.length === 0) {
+                            resolve(null);
+                            return;
+                        }
+                        resolve(predictions.slice(0, 6).map((p) => {
+                            const mainText = p.structured_formatting?.main_text || p.description || '';
+                            const secondaryText = p.structured_formatting?.secondary_text || '';
+                            return {
+                                source: 'google',
+                                googleApiMode: 'legacy',
+                                placeId: p.place_id || '',
+                                mainText,
+                                secondaryText,
+                                label: p.description || mainText,
+                                lat: null,
+                                lng: null
+                            };
+                        }));
+                    });
+                } catch (_) {
+                    resolve(null);
+                }
+            });
+        }
+
+        async function fetchGooglePlaceDetails(placeId, googleApiMode = 'legacy') {
+            if (!placeId) return null;
+            const apiKey = getConfiguredGoogleMapsApiKey();
+            if (googleApiMode === 'new' && apiKey) {
+                const newDetails = await fetchGooglePlaceNewDetails(placeId, apiKey);
+                if (newDetails) return newDetails;
+            }
+            if (!window.google?.maps?.places?.PlacesService) {
+                if (apiKey) {
+                    const fallbackNew = await fetchGooglePlaceNewDetails(placeId, apiKey);
+                    if (fallbackNew) return fallbackNew;
+                }
+                return null;
+            }
+            return await new Promise((resolve) => {
+                try {
+                    const ps = new window.google.maps.places.PlacesService(getGooglePlacesServiceNode());
+                    ps.getDetails(
+                        { placeId, fields: ['name', 'formatted_address', 'geometry', 'place_id'] },
+                        (place, status) => {
+                            if (status !== window.google.maps.places.PlacesServiceStatus.OK || !place?.geometry?.location) {
+                                resolve(null);
+                                return;
+                            }
+                            resolve({
+                                name: String(place.name || '').trim(),
+                                address: String(place.formatted_address || place.name || '').trim(),
+                                lat: place.geometry.location.lat(),
+                                lng: place.geometry.location.lng(),
+                                placeId: String(place.place_id || placeId)
+                            });
+                        }
+                    );
+                } catch (_) {
+                    resolve(null);
+                }
+            });
+        }
+
+        async function queryFreeMapPlaceSuggestions(query) {
+            const paxLat = Number(appState.location?.lat) || -1.1167;
+            const paxLng = Number(appState.location?.lng) || 100.7833;
+            const kecHint = String(getCurrentLocationLabel() || '').trim();
+            const cleanQ = String(query || '').trim();
+            const qWithRegion = (kecHint && !cleanQ.toLowerCase().includes(kecHint.toLowerCase()) && cleanQ.length <= 24)
+                ? `${cleanQ}`
+                : cleanQ;
+
+            const fetchPhoton = async () => {
+                const ctrl = new AbortController();
+                const t = setTimeout(() => ctrl.abort(), 3800);
+                try {
+                    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(qWithRegion)}&lat=${encodeURIComponent(paxLat)}&lon=${encodeURIComponent(paxLng)}&limit=7`;
+                    const resp = await fetch(url, { signal: ctrl.signal });
+                    if (!resp.ok) return [];
+                    const data = await resp.json();
+                    const feats = Array.isArray(data?.features) ? data.features : [];
+                    return feats
+                        .filter((f) => {
+                            const cc = String(f?.properties?.countrycode || '').toUpperCase();
+                            return !cc || cc === 'ID';
+                        })
+                        .map((f) => {
+                            const p = f.properties || {};
+                            const coords = Array.isArray(f.geometry?.coordinates) ? f.geometry.coordinates : [];
+                            const lng = Number(coords[0]);
+                            const lat = Number(coords[1]);
+                            const mainText = String(p.name || p.street || p.city || p.county || cleanQ).trim();
+                            const parts = [p.street, p.district || p.suburb, p.city || p.town || p.county, p.state]
+                                .map(x => String(x || '').trim())
+                                .filter((x, i, a) => x && x.toLowerCase() !== mainText.toLowerCase() && a.indexOf(x) === i);
+                            const secondaryText = parts.join(', ');
+                            return {
+                                source: 'osm',
+                                placeId: '',
+                                mainText,
+                                secondaryText,
+                                label: secondaryText ? `${mainText}, ${parts.slice(0, 2).join(', ')}` : mainText,
+                                lat,
+                                lng
+                            };
+                        })
+                        .filter(item => isValidMapCoord(item.lat, item.lng));
+                } catch (_) {
+                    return [];
+                } finally {
+                    clearTimeout(t);
+                }
+            };
+
+            const fetchNominatim = async () => {
+                const ctrl = new AbortController();
+                const t = setTimeout(() => ctrl.abort(), 4200);
+                try {
+                    const vb = `${(paxLng - 0.8).toFixed(3)},${(paxLat + 0.8).toFixed(3)},${(paxLng + 0.8).toFixed(3)},${(paxLat - 0.8).toFixed(3)}`;
+                    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=id&addressdetails=1&limit=6&viewbox=${encodeURIComponent(vb)}&q=${encodeURIComponent(qWithRegion)}`;
+                    const resp = await fetch(url, { signal: ctrl.signal });
+                    if (!resp.ok) return [];
+                    const rows = await resp.json();
+                    if (!Array.isArray(rows)) return [];
+                    return rows.map((r) => {
+                        const lat = Number(r.lat);
+                        const lng = Number(r.lon);
+                        const rawParts = String(r.display_name || '').split(',').map(s => s.trim()).filter(Boolean);
+                        const mainText = String(r.name || rawParts[0] || cleanQ).trim();
+                        const restParts = rawParts.filter((s, i) => i > 0 || s.toLowerCase() !== mainText.toLowerCase()).slice(0, 3);
+                        const secondaryText = restParts.join(', ');
+                        return {
+                            source: 'osm',
+                            placeId: '',
+                            mainText,
+                            secondaryText,
+                            label: restParts.length ? `${mainText}, ${restParts.slice(0, 2).join(', ')}` : mainText,
+                            lat,
+                            lng
+                        };
+                    }).filter(item => isValidMapCoord(item.lat, item.lng));
+                } catch (_) {
+                    return [];
+                } finally {
+                    clearTimeout(t);
+                }
+            };
+
+            const [photonRes, nomRes] = await Promise.all([fetchPhoton(), fetchNominatim()]);
+            const merged = [...photonRes, ...nomRes];
+            const deduped = [];
+            const seen = new Set();
+            merged.forEach((item) => {
+                const key = `${item.mainText.toLowerCase()}|${Number(item.lat).toFixed(3)},${Number(item.lng).toFixed(3)}`;
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    deduped.push(item);
+                }
+            });
+            deduped.sort((a, b) => {
+                const da = calculateDistance(paxLat, paxLng, a.lat, a.lng);
+                const dbDist = calculateDistance(paxLat, paxLng, b.lat, b.lng);
+                return da - dbDist;
+            });
+            return deduped.slice(0, 6);
+        }
+
+        async function runDestinationPlaceSearch(rawQuery) {
+            const query = String(rawQuery || '').trim();
+            if (query.length < 2) {
+                hideDestinationSuggestions();
+                return;
+            }
+            const reqSeq = ++destSearchRequestSeq;
+            renderDestinationSuggestionsLoading();
+            let results = await queryGooglePlaceSuggestions(query);
+            if (reqSeq !== destSearchRequestSeq) return;
+            if (!results || results.length === 0) {
+                results = await queryFreeMapPlaceSuggestions(query);
+            }
+            if (reqSeq !== destSearchRequestSeq) return;
+            renderDestinationSuggestions(results);
+        }
+
+        window.selectDestinationSuggestion = async (idx) => {
+            const item = lastDestSuggestions[idx];
+            if (!item) return;
+            const destInput = document.getElementById('order-destination');
+            if (destInput) {
+                destInput.value = item.label || item.mainText || '';
+            }
+            hideDestinationSuggestions();
+            let resolved = item;
+            if (item.source === 'google' && item.placeId && !isValidMapCoord(item.lat, item.lng)) {
+                const details = await fetchGooglePlaceDetails(item.placeId, item.googleApiMode || 'new');
+                if (details && isValidMapCoord(details.lat, details.lng)) {
+                    resolved = {
+                        ...item,
+                        name: details.name || item.mainText,
+                        address: details.address || item.label,
+                        lat: details.lat,
+                        lng: details.lng,
+                        placeId: details.placeId || item.placeId,
+                        label: details.name ? `${details.name}, ${item.secondaryText || ''}`.replace(/,\s*$/, '') : (details.address || item.label)
+                    };
+                    if (destInput && resolved.label) {
+                        destInput.value = resolved.label;
+                    }
+                }
+            }
+            if (isValidMapCoord(resolved.lat, resolved.lng)) {
+                applySelectedOrderDestinationMeta({
+                    name: resolved.mainText || resolved.name || resolved.label,
+                    label: resolved.label || resolved.mainText,
+                    address: resolved.secondaryText ? `${resolved.mainText}, ${resolved.secondaryText}` : (resolved.address || resolved.label),
+                    lat: resolved.lat,
+                    lng: resolved.lng,
+                    placeId: resolved.placeId || '',
+                    source: resolved.source || 'map'
+                }, true);
+            } else {
+                syncOrderDestinationSelectionUI();
+                scheduleDraftPersist();
+            }
+        };
+
+        (function setupDestinationAutocompleteListeners() {
+            const destInput = document.getElementById('order-destination');
+            if (!destInput) return;
+            destInput.addEventListener('input', () => {
+                const val = destInput.value;
+                if (selectedOrderDestination && val.trim() !== String(selectedOrderDestination.label || '').trim()) {
+                    selectedOrderDestination = null;
+                }
+                syncOrderDestinationSelectionUI();
+                clearTimeout(destSearchDebounceTimer);
+                if (val.trim().length < 2) {
+                    destSearchRequestSeq++;
+                    hideDestinationSuggestions();
+                    return;
+                }
+                destSearchDebounceTimer = setTimeout(() => {
+                    runDestinationPlaceSearch(val);
+                }, 320);
+            });
+            destInput.addEventListener('focus', () => {
+                if (!selectedOrderDestination && destInput.value.trim().length >= 2 && lastDestSuggestions.length > 0) {
+                    document.getElementById('order-dest-suggestions')?.classList.remove('hidden');
+                }
+            });
+        })();
 
         let isCompletingSwipeAction = false;
         let deliveryProofOrderRef = null;

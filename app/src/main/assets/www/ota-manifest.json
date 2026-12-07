@@ -1,7 +1,7 @@
 {
-  "version": "1.0.15",
+  "version": "1.0.17",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
-  "title": "Filter Antrean Driver Sibuk",
-  "message": "Driver yang masih memiliki orderan aktif tidak akan dimasukkan ke antrean atau menerima tawaran order baru sampai transaksi aktifnya selesai atau dibatalkan."
+  "title": "Saran Tempat Google Places Tanpa Jarak",
+  "message": "Saran tempat tujuan kini mendukung Google Places API (New) & versi standar tanpa menampilkan jarak pada daftar saran, serta navigasi Google Maps langsung oleh driver."
 }

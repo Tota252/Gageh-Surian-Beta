@@ -8890,7 +8890,7 @@
             }
             box.innerHTML = lastDestSuggestions.map((item, idx) => {
                 const subText = item.secondaryText ? `<p class="text-[11px] text-slate-500 truncate mt-0.5">${escapeHtml(item.secondaryText)}</p>` : '';
-                const iconCls = item.source === 'google' ? 'fa-map-location-dot text-blue-600' : 'fa-location-dot text-rose-500';
+                const iconCls = item.source === 'google' ? 'fa-map-location-dot text-blue-600' : item.source === 'typed' ? 'fa-keyboard text-emerald-600' : 'fa-location-dot text-rose-500';
                 return `
                     <button type="button" onclick="selectDestinationSuggestion(${idx})" class="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50 active:bg-emerald-100 transition flex items-start gap-2.5">
                         <span class="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center shrink-0 mt-0.5">
@@ -9241,7 +9241,21 @@
                 results = await queryFreeMapPlaceSuggestions(query);
             }
             if (reqSeq !== destSearchRequestSeq) return;
-            renderDestinationSuggestions(results);
+
+            const paxLat = Number(appState.location?.lat);
+            const paxLng = Number(appState.location?.lng);
+            const typedItem = {
+                source: 'typed',
+                placeId: '',
+                mainText: query,
+                secondaryText: 'Gunakan teks ketikan manual',
+                label: query,
+                lat: isValidMapCoord(paxLat, paxLng) ? paxLat : -1.1167,
+                lng: isValidMapCoord(paxLat, paxLng) ? paxLng : 100.7833
+            };
+
+            const finalResults = [typedItem, ...(Array.isArray(results) ? results : [])].slice(0, 7);
+            renderDestinationSuggestions(finalResults);
         }
 
         window.selectDestinationSuggestion = async (idx) => {

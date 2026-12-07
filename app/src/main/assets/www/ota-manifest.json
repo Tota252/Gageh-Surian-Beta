@@ -1,7 +1,7 @@
 {
-  "version": "1.0.17",
+  "version": "1.0.18",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
-  "title": "Saran Tempat Google Places Tanpa Jarak",
-  "message": "Saran tempat tujuan kini mendukung Google Places API (New) & versi standar tanpa menampilkan jarak pada daftar saran, serta navigasi Google Maps langsung oleh driver."
+  "title": "Saran Tujuan: Ketikan Manual di Paling Atas",
+  "message": "Teks yang diketik oleh penumpang kini otomatis tampil di urutan teratas daftar saran tujuan agar dapat langsung dipilih, diikuti oleh saran dari peta di bawahnya."
 }

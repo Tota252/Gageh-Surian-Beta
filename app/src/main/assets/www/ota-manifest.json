@@ -1,7 +1,7 @@
 {
-  "version": "1.0.11",
+  "version": "1.0.12",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
-  "title": "Aktivasi Order Admin, Perbaikan Popup & Suara Telepon",
-  "message": "Admin kini dapat mengaktifkan ulang order yang dibatalkan/no-driver, perbaikan mutlak popup foto formal saat loading, serta peningkatan kejernihan telepon suara di koneksi lemah."
+  "title": "Prioritas Notifikasi & Akurasi Jarak Order",
+  "message": "Klik notifikasi orderan masuk, chat, dan panggilan langsung tampil instan tanpa menunggu loading/Firebase, serta jarak orderan masuk kini dihitung akurat sesuai GPS terbaru."
 }

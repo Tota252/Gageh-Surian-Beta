@@ -3572,14 +3572,58 @@
             );
         };
 
+        function dismissStartupLoaderImmediately() {
+            const loaderEl = document.getElementById('app-startup-loader');
+            if (loaderEl) {
+                loaderEl.style.opacity = '0';
+                loaderEl.classList.add('hidden');
+            }
+        }
+
+        async function fetchOrderViaRestSafe(trxId, timeoutMs = 4000) {
+            if (!trxId) return null;
+            const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/orders/${encodeURIComponent(trxId)}?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+            const idToken = await getOptionalFirebaseIdToken();
+            const doFetch = async (useToken) => {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), timeoutMs);
+                try {
+                    const headers = {};
+                    if (useToken && idToken) headers['Authorization'] = `Bearer ${idToken}`;
+                    const resp = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+                    if (!resp.ok) {
+                        const err = new Error(`HTTP ${resp.status}`);
+                        err.httpStatus = resp.status;
+                        throw err;
+                    }
+                    const doc = await resp.json();
+                    return doc && doc.fields ? decodeFirestoreRestDoc(doc) : null;
+                } finally {
+                    clearTimeout(timer);
+                }
+            };
+            try {
+                return await doFetch(Boolean(idToken));
+            } catch (err) {
+                if (idToken && (err?.httpStatus === 401 || err?.httpStatus === 403)) {
+                    try { return await doFetch(false); } catch (_) {}
+                }
+                return null;
+            }
+        }
+
         async function fetchOrderSnapshotSafe(trxId) {
             if (!trxId) return null;
             try {
-                if (db) {
-                    await ensureFirebaseAuth();
-                    const docSnap = await getPublicDoc('orders', trxId).get();
-                    if (docSnap && docSnap.exists) return docSnap.data();
-                }
+                const restPromise = fetchOrderViaRestSafe(trxId, 3800);
+                const sdkPromise = db
+                    ? ensureFirebaseAuth().then(() => getPublicDoc('orders', trxId).get()).then(s => (s && s.exists ? s.data() : null)).catch(() => null)
+                    : Promise.resolve(null);
+                const first = await Promise.race([
+                    restPromise.then(r => r || sdkPromise),
+                    sdkPromise.then(r => r || restPromise)
+                ]);
+                if (first) return first;
             } catch (_) {}
             if (appState.activeOrderData && appState.activeOrderData.trxId === trxId) {
                 return appState.activeOrderData;
@@ -3612,7 +3656,50 @@
             }
         }
 
+        function buildImmediateOrderFromNotification(orderId, payload, title = '', body = '') {
+            const existingIncoming = (appState.incomingOrderData && appState.incomingOrderData.trxId === orderId)
+                ? appState.incomingOrderData
+                : null;
+            const base = {
+                ...(existingIncoming || {}),
+                ...((payload && typeof payload === 'object') ? payload : {})
+            };
+            const titleStr = String(title || '');
+            const bodyStr = String(body || '');
+            if (!base.serviceType) {
+                const svcMatch = titleStr.match(/Order(?:\s+Baru)?\s+([A-Za-z]+)/i);
+                base.serviceType = svcMatch ? svcMatch[1] : 'Bike';
+            }
+            if (!base.fare || Number(base.fare) <= 0) {
+                const fareMatch = titleStr.match(/Rp\s*([\d.]+)/i);
+                if (fareMatch) {
+                    base.fare = Number(fareMatch[1].replace(/\./g, '')) || 0;
+                }
+            }
+            if (!base.paxName) {
+                const paxMatch = bodyStr.match(/Penumpang:\s*([^\n•]+)/i);
+                base.paxName = paxMatch ? paxMatch[1].trim() : 'Penumpang';
+            }
+            if (!base.pickup || !base.destination) {
+                const routeMatch = bodyStr.match(/Jemput:\s*([\s\S]+?)\s*(?:->|→)\s*(?:Tujuan:\s*)?([^\n]+)/i);
+                if (routeMatch) {
+                    if (!base.pickup) base.pickup = routeMatch[1].trim();
+                    if (!base.destination) base.destination = routeMatch[2].replace(/\.?\s*Ketuk untuk lihat.*$/i, '').trim();
+                }
+            }
+            return {
+                ...base,
+                trxId: orderId || base.trxId || '',
+                status: base.status || 'searching',
+                pickup: base.pickup || 'Lokasi jemput terlampir di orderan',
+                destination: base.destination || 'Tujuan terlampir di orderan',
+                fare: Number(base.fare) || 0,
+                offerSentAt: Number(base.offerSentAt) || Date.now()
+            };
+        }
+
         window.__openedFromNotifClick = false;
+        window.__notifClickResetTimer = null;
         window.__notifIncomingGraceUntil = 0;
         window.__notifIncomingTrxId = null;
 
@@ -3663,15 +3750,32 @@
             const lower = safeTag.toLowerCase();
             if (!safeTag || lower === 'bg-monitor') return;
 
-            window.__openedFromNotifClick = true;
-            setTimeout(() => { window.__openedFromNotifClick = false; }, 2500);
             const payload = parseNotifPayloadJson(payloadJson);
+            const fcmType = String((payload && payload.type) || '').toLowerCase();
+            const isFcmIncoming = lower.startsWith('fcm-order-') && (fcmType === 'order_incoming' || lower.includes('-order_incoming-'));
+            const isFcmStatus = lower.startsWith('fcm-order-') && (fcmType === 'order_accepted' || fcmType === 'order_arrived' || lower.includes('-order_accepted-') || lower.includes('-order_arrived-'));
+            const isFcmDone = lower.startsWith('fcm-order-') && (fcmType === 'order_completed' || lower.includes('-order_completed-'));
+            const isFcmCancel = lower.startsWith('fcm-order-') && (fcmType === 'order_cancelled' || lower.includes('-order_cancelled-'));
+            const isPriorityNotif =
+                lower.startsWith('inc-') || isFcmIncoming ||
+                lower.startsWith('call-') || lower.startsWith('fcm-call-') ||
+                lower.startsWith('chat-') || lower.startsWith('fcm-chat-');
+
+            window.__openedFromNotifClick = true;
+            if (window.__notifClickResetTimer) clearTimeout(window.__notifClickResetTimer);
+            window.__notifClickResetTimer = setTimeout(() => { window.__openedFromNotifClick = false; }, 6000);
+
+            if (isPriorityNotif) {
+                dismissStartupLoaderImmediately();
+            }
 
             try {
                 if (!appState.userData) {
                     const syncRestored = loadSessionStateSync();
-                    if (!syncRestored) {
+                    if (!syncRestored && !isPriorityNotif) {
                         await loadSessionState();
+                    } else if (!syncRestored && isPriorityNotif) {
+                        await Promise.race([loadSessionState(), new Promise(r => setTimeout(r, 250))]);
                     }
                     if (appState.role === 'passenger' && appState.userData) {
                         enterPassengerDashboard(false, true);
@@ -3680,23 +3784,19 @@
                     }
                 }
                 ensureRoleDashboardVisible();
-
-                const fcmType = String((payload && payload.type) || '').toLowerCase();
-                const isFcmIncoming = lower.startsWith('fcm-order-') && (fcmType === 'order_incoming' || lower.includes('-order_incoming-'));
-                const isFcmStatus = lower.startsWith('fcm-order-') && (fcmType === 'order_accepted' || fcmType === 'order_arrived' || lower.includes('-order_accepted-') || lower.includes('-order_arrived-'));
-                const isFcmDone = lower.startsWith('fcm-order-') && (fcmType === 'order_completed' || lower.includes('-order_completed-'));
-                const isFcmCancel = lower.startsWith('fcm-order-') && (fcmType === 'order_cancelled' || lower.includes('-order_cancelled-'));
+                if (isPriorityNotif) {
+                    dismissStartupLoaderImmediately();
+                }
 
                 if (lower.startsWith('inc-') || isFcmIncoming) {
                     const rawTrxFromTag = safeTag.replace(/^(fcm-order|inc)-/i, '').split('-')[0];
                     const orderId = trxId || (payload && payload.trxId) || (/^[A-Za-z0-9]{6,}$/.test(rawTrxFromTag) && !/^\d{12,}$/.test(rawTrxFromTag) ? rawTrxFromTag : '') || (appState.incomingOrderData && appState.incomingOrderData.trxId) || appState.activeOrderId || '';
-                    const cachedOrder = (payload && payload.trxId)
-                        ? payload
-                        : ((appState.incomingOrderData && appState.incomingOrderData.trxId === orderId) ? appState.incomingOrderData : null);
+                    const cachedOrder = buildImmediateOrderFromNotification(orderId, payload, title, body);
 
                     window.__notifIncomingTrxId = orderId;
-                    window.__notifIncomingGraceUntil = Date.now() + 6000;
+                    window.__notifIncomingGraceUntil = Date.now() + 8000;
                     closeConflictingModalsForNotif(['modal-incoming-order']);
+                    dismissStartupLoaderImmediately();
 
                     if (appState.role === 'driver' && appState.activeOrderId && appState.activeOrderId !== orderId &&
                         appState.activeOrderData && ['accepted', 'arrived'].includes(appState.activeOrderData.status)) {
@@ -3712,7 +3812,7 @@
                     }
 
                     let shownImmediateIncoming = false;
-                    if (cachedOrder && cachedOrder.status === 'searching' && (!cachedOrder.targetDriverId || !appState.userData || cachedOrder.targetDriverId === appState.userData.id)) {
+                    if (cachedOrder && cachedOrder.trxId && cachedOrder.status === 'searching' && (!cachedOrder.targetDriverId || !appState.userData || cachedOrder.targetDriverId === appState.userData.id)) {
                         clearOfferDismissedLocally(cachedOrder);
                         if (appState.role === 'driver' && appState.userData) {
                             if (!appState.userData.isOnline) {
@@ -3726,7 +3826,7 @@
                     }
 
                     const liveOrder = await fetchOrderSnapshotSafe(orderId);
-                    const order = liveOrder || cachedOrder;
+                    const order = liveOrder || (shownImmediateIncoming ? cachedOrder : null);
                     if (order && order.status === 'searching' && (!order.targetDriverId || !appState.userData || order.targetDriverId === appState.userData.id)) {
                         clearOfferDismissedLocally(order);
                         if (appState.role === 'driver' && appState.userData && !appState.userData.isOnline) {
@@ -3755,7 +3855,7 @@
                         appState.incomingOrderData = null;
                         closeModal('modal-incoming-order');
                         showDialog('Penawaran Berpindah', 'Waktu respon habis dan penawaran orderan ini telah dialihkan ke driver lain.', 'info');
-                    } else if (order) {
+                    } else if (order && order.status !== 'searching') {
                         window.__notifIncomingTrxId = null;
                         stopIncomingOfferCountdown();
                         stopContinuousRing();
@@ -3774,16 +3874,18 @@
                     const orderId = trxId || (payload && payload.trxId) || (!/^\d{12,}$/.test(rawCallTrx) ? rawCallTrx : '') || appState.activeOrderId || '';
                     const cachedOrder = (appState.activeOrderData && appState.activeOrderData.trxId === orderId) ? appState.activeOrderData : null;
                     closeConflictingModalsForNotif(['modal-voice-call', 'modal-active-detail']);
+                    dismissStartupLoaderImmediately();
 
                     if (cachedOrder && ['accepted', 'arrived'].includes(cachedOrder.status)) {
                         updateActiveDrawerUI(cachedOrder);
                         openActiveOrderDetail();
                     }
                     let shownCallPopup = false;
-                    if (!payload || (payload.status === 'ringing' && (!appState.userData || payload.receiverId === appState.userData.id))) {
+                    if (!payload || ((payload.status === 'ringing' || fcmType === 'call') && (!appState.userData || !payload.receiverId || payload.receiverId === appState.userData.id))) {
                         currentCallRole = 'callee';
+                        if (payload && payload.callSessionId) activeCallSessionId = payload.callSessionId;
                         document.getElementById('call-status-label').innerText = 'Panggilan Suara Masuk';
-                        document.getElementById('call-partner-name').innerText = (payload && payload.callerName) || 'Partner';
+                        document.getElementById('call-partner-name').innerText = (payload && payload.callerName) || (cachedOrder ? (appState.role === 'driver' ? cachedOrder.paxName : cachedOrder.driverName) : '') || 'Partner';
                         document.getElementById('call-timer').innerText = 'Berdering...';
                         document.getElementById('call-audio-hint').innerText = 'Klik tombol hijau untuk angkat telepon';
                         document.getElementById('btn-answer-call').classList.remove('hidden');
@@ -3808,6 +3910,7 @@
                         const callData = callSnap && callSnap.exists ? callSnap.data() : null;
                         if (callData && callData.status === 'ringing' && (!appState.userData || callData.receiverId === appState.userData.id)) {
                             currentCallRole = 'callee';
+                            if (callData.callSessionId) activeCallSessionId = callData.callSessionId;
                             document.getElementById('call-status-label').innerText = 'Panggilan Suara Masuk';
                             document.getElementById('call-partner-name').innerText = callData.callerName || 'Partner';
                             document.getElementById('call-timer').innerText = 'Berdering...';
@@ -3821,10 +3924,10 @@
                             closeModal('modal-voice-call');
                             showDialog(title || 'Info Panggilan', 'Panggilan suara ini sudah berakhir atau ditutup.', 'info');
                             return;
-                        } else if (shownCallPopup && payload && payload.status === 'ringing') {
+                        } else if (shownCallPopup) {
                             return;
                         }
-                    } else if (shownCallPopup && payload && payload.status === 'ringing') {
+                    } else if (shownCallPopup) {
                         return;
                     }
                     stopContinuousRing();
@@ -3838,9 +3941,25 @@
                     const orderId = trxId || (payload && payload.trxId) || (!/^\d{12,}$/.test(rawChatTrx) ? rawChatTrx : '') || appState.activeOrderId || '';
                     const cachedOrder = (appState.activeOrderData && appState.activeOrderData.trxId === orderId) ? appState.activeOrderData : null;
                     closeConflictingModalsForNotif(['modal-active-detail', 'modal-chat-drawer']);
+                    dismissStartupLoaderImmediately();
 
                     if (cachedOrder && ['accepted', 'arrived'].includes(cachedOrder.status)) {
                         updateActiveDrawerUI(cachedOrder);
+                        openActiveOrderDetail();
+                        openChatDrawer();
+                    } else if (orderId) {
+                        const tempOrder = {
+                            trxId: orderId,
+                            status: 'accepted',
+                            paxName: (payload && payload.paxName) || 'Penumpang',
+                            driverName: (payload && payload.driverName) || 'Driver',
+                            pickup: (payload && payload.pickup) || '-',
+                            destination: (payload && payload.destination) || '-',
+                            fare: Number(payload && payload.fare) || 0
+                        };
+                        appState.activeOrderId = orderId;
+                        appState.activeOrderData = tempOrder;
+                        updateActiveDrawerUI(tempOrder);
                         openActiveOrderDetail();
                         openChatDrawer();
                     }
@@ -3856,6 +3975,7 @@
                         openChatDrawer();
                         return;
                     }
+                    closeModal('modal-chat-drawer');
                     showDialog(title || 'Pesan Masuk', body || 'Sesi chat untuk pesanan ini telah berakhir.', 'info');
                     return;
                 }
@@ -4687,11 +4807,13 @@
 
                 const fallbackToDefault = async () => {
                     const kec = getCurrentLocationLabel();
+                    const keepReal = Boolean(appState.location.hasRealGpsFix && isValidMapCoord(appState.location.lat, appState.location.lng) && !isDefaultPlaceholderCoord(appState.location.lat, appState.location.lng));
                     appState.location = {
                         lat: appState.location.lat || -1.1167,
                         lng: appState.location.lng || 100.7833,
                         accuracy: appState.location.accuracy || null,
-                        updatedAt: appState.location.updatedAt || Date.now(),
+                        updatedAt: keepReal ? (appState.location.updatedAt || Date.now()) : 0,
+                        hasRealGpsFix: keepReal,
                         kecamatan: kec,
                         currentLocationLabel: kec,
                         server: getActiveAccountServer()
@@ -4747,9 +4869,12 @@
                     const lat = pos.coords.latitude, lng = pos.coords.longitude;
                     const acc = Number(pos.coords.accuracy) || null;
                     const kecamatan = await detectKecamatanFromCoords(lat, lng);
-                    appState.location = { lat, lng, accuracy: acc, updatedAt: Date.now(), kecamatan, currentLocationLabel: kecamatan, server: getActiveAccountServer() };
+                    appState.location = { lat, lng, accuracy: acc, updatedAt: Date.now(), hasRealGpsFix: true, kecamatan, currentLocationLabel: kecamatan, server: getActiveAccountServer() };
                     saveSessionState();
                     applyLocationToUI(kecamatan, showPopupOnSuccess);
+                    if (appState.incomingOrderData && !document.getElementById('modal-incoming-order')?.classList.contains('hidden')) {
+                        updateIncomingOrderDistanceUI(appState.incomingOrderData);
+                    }
                     await syncAccountTelemetryToAdmin(true);
                     return;
                 }
@@ -4811,11 +4936,15 @@
                 appState.location.lng = pos.coords.longitude;
                 appState.location.accuracy = incomingAcc;
                 appState.location.updatedAt = Date.now();
+                appState.location.hasRealGpsFix = true;
                 appState.location.server = getActiveAccountServer();
                 saveSessionState();
                 applyLocationToUI(getCurrentLocationLabel(), false);
                 syncAccountTelemetryToAdmin(false);
                 syncActiveOrderRealtimeCoords(pos.coords.latitude, pos.coords.longitude, false);
+                if (appState.incomingOrderData && !document.getElementById('modal-incoming-order')?.classList.contains('hidden')) {
+                    updateIncomingOrderDistanceUI(appState.incomingOrderData);
+                }
                 if (appState.activeOrderData && !document.getElementById('modal-active-detail')?.classList.contains('hidden')) {
                     updateActiveOsmMap(appState.activeOrderData);
                 }
@@ -4918,8 +5047,11 @@
                     window.__appUserDataForCs = appState.userData;
                     if (appState.role === 'passenger') enterPassengerDashboard(false, true);
                     else if (appState.role === 'driver') enterDriverDashboard(false, true);
-                    restoreSavedUiPosition();
+                    if (!window.__openedFromNotifClick) restoreSavedUiPosition();
                 }
+            }
+            if (window.__openedFromNotifClick) {
+                dismissStartupLoaderImmediately();
             }
 
             ensureFirebaseAuth().then(async () => {
@@ -4930,20 +5062,22 @@
                 }
                 setTimeout(() => {
                     window.__initialBroadcastPromptDone = true;
-                    refreshAndShowBroadcastsOnOpen(true);
+                    if (!window.__openedFromNotifClick) {
+                        refreshAndShowBroadcastsOnOpen(true);
+                    }
                 }, 380);
             }).catch(() => {}).finally(() => {
                 const loaderEl = document.getElementById('app-startup-loader');
-                if (loaderEl) {
+                if (loaderEl && !loaderEl.classList.contains('hidden')) {
                     loaderEl.style.opacity = '0';
-                    setTimeout(() => loaderEl.classList.add('hidden'), 300);
+                    setTimeout(() => loaderEl.classList.add('hidden'), 220);
                 }
             });
             setTimeout(() => {
                 const loaderEl = document.getElementById('app-startup-loader');
                 if (loaderEl && !loaderEl.classList.contains('hidden')) {
                     loaderEl.style.opacity = '0';
-                    setTimeout(() => loaderEl.classList.add('hidden'), 300);
+                    setTimeout(() => loaderEl.classList.add('hidden'), 220);
                 }
             }, 5000);
         }
@@ -6953,25 +7087,114 @@
 
         let isAcceptingIncomingOrder = false;
 
+        function isValidMapCoord(lat, lng) {
+            const la = Number(lat), ln = Number(lng);
+            return Number.isFinite(la) && Number.isFinite(ln) &&
+                Math.abs(la) >= 0.0001 && Math.abs(ln) >= 0.0001 &&
+                la >= -90 && la <= 90 && ln >= -180 && ln <= 180;
+        }
+
+        function isDefaultPlaceholderCoord(lat, lng) {
+            return Math.abs(Number(lat) - (-1.1167)) < 0.00005 && Math.abs(Number(lng) - 100.7833) < 0.00005;
+        }
+
+        function updateIncomingOrderDistanceUI(order) {
+            const distEl = document.getElementById('inc-distance-badge');
+            const coordsEl = document.getElementById('inc-coords');
+            if (!order) return;
+
+            const paxLat = Number(order.paxLat), paxLng = Number(order.paxLng);
+            const hasPaxCoords = isValidMapCoord(paxLat, paxLng) && (!isDefaultPlaceholderCoord(paxLat, paxLng) || Boolean(order.paxLocUpdatedAt) || Boolean(order.createdAt && order.pickup));
+            if (coordsEl) {
+                coordsEl.innerText = isValidMapCoord(paxLat, paxLng)
+                    ? `${paxLat.toFixed(5)}, ${paxLng.toFixed(5)}`
+                    : 'Menunggu koordinat jemput...';
+            }
+
+            let driverLat = null, driverLng = null;
+            if (isValidMapCoord(appState.location.lat, appState.location.lng) &&
+                (appState.location.hasRealGpsFix || !isDefaultPlaceholderCoord(appState.location.lat, appState.location.lng))) {
+                driverLat = Number(appState.location.lat);
+                driverLng = Number(appState.location.lng);
+            } else if (appState.userData && isValidMapCoord(appState.userData.lat, appState.userData.lng) &&
+                !isDefaultPlaceholderCoord(appState.userData.lat, appState.userData.lng)) {
+                driverLat = Number(appState.userData.lat);
+                driverLng = Number(appState.userData.lng);
+            }
+
+            let distKm = null;
+            if (driverLat !== null && driverLng !== null && hasPaxCoords && isValidMapCoord(paxLat, paxLng)) {
+                const rawDist = calculateDistance(driverLat, driverLng, paxLat, paxLng);
+                if (Number.isFinite(rawDist) && rawDist < 500) {
+                    distKm = rawDist;
+                }
+            }
+            if (distKm === null && appState.userData?.id && order.candidateDriverDistances) {
+                const precomputed = Number(order.candidateDriverDistances[appState.userData.id]);
+                if (Number.isFinite(precomputed) && precomputed >= 0 && precomputed < 500) {
+                    distKm = precomputed;
+                }
+            }
+
+            if (distEl) {
+                if (distKm !== null) {
+                    if (distKm < 1) {
+                        const meters = Math.max(10, Math.round(distKm * 1000));
+                        distEl.innerText = `Jarak dari posisi Anda: ~${distKm.toFixed(2)} km (${meters} m)`;
+                    } else {
+                        distEl.innerText = `Jarak dari posisi Anda: ~${distKm.toFixed(2)} km`;
+                    }
+                } else {
+                    distEl.innerText = 'Menghitung jarak akurat GPS...';
+                }
+            }
+        }
+
+        let incomingOrderGpsRefreshInFlight = false;
+        function refreshIncomingOrderDriverGps(order) {
+            if (!order || incomingOrderGpsRefreshInFlight || !navigator.geolocation) return;
+            const gpsAgeMs = Date.now() - (Number(appState.location.updatedAt) || 0);
+            if (appState.location.hasRealGpsFix && gpsAgeMs >= 0 && gpsAgeMs < 15000) return;
+            incomingOrderGpsRefreshInFlight = true;
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    incomingOrderGpsRefreshInFlight = false;
+                    if (!pos || !pos.coords) return;
+                    appState.location.lat = pos.coords.latitude;
+                    appState.location.lng = pos.coords.longitude;
+                    appState.location.accuracy = Number(pos.coords.accuracy) || null;
+                    appState.location.updatedAt = Date.now();
+                    appState.location.hasRealGpsFix = true;
+                    saveSessionState();
+                    if (appState.incomingOrderData && !document.getElementById('modal-incoming-order')?.classList.contains('hidden')) {
+                        updateIncomingOrderDistanceUI(appState.incomingOrderData);
+                    }
+                },
+                () => { incomingOrderGpsRefreshInFlight = false; },
+                { enableHighAccuracy: true, maximumAge: 10000, timeout: 4000 }
+            );
+        }
+
         function showIncomingOrderPopup(order, skipSystemNotif = false, fromNotifClick = false) {
             if (hasOngoingOrderTransaction() && appState.activeOrderId !== order.trxId) {
                 return;
             }
-            const dist = calculateDistance(appState.location.lat, appState.location.lng, order.paxLat, order.paxLng).toFixed(2);
-            document.getElementById('inc-service-badge').innerText = `${order.serviceType.toUpperCase()} • Rp ${formatRupiah(order.fare)}`;
-            document.getElementById('inc-distance-badge').innerText = `Jarak dari posisi Anda: ~${dist} km`;
-            document.getElementById('inc-pax-name').innerText = order.paxName;
-            document.getElementById('inc-pickup').innerText = order.pickup;
-            document.getElementById('inc-destination').innerText = order.destination;
-            document.getElementById('inc-coords').innerText = `${Number(order.paxLat).toFixed(5)}, ${Number(order.paxLng).toFixed(5)}`;
+            dismissStartupLoaderImmediately();
+            document.getElementById('inc-service-badge').innerText = `${String(order.serviceType || 'Bike').toUpperCase()} • Rp ${formatRupiah(order.fare || 0)}`;
+            document.getElementById('inc-pax-name').innerText = order.paxName || 'Penumpang';
+            document.getElementById('inc-pickup').innerText = order.pickup || '-';
+            document.getElementById('inc-destination').innerText = order.destination || '-';
+            updateIncomingOrderDistanceUI(order);
             openModal('modal-incoming-order');
             startContinuousRing();
             startIncomingOfferCountdown(order, fromNotifClick);
+            refreshIncomingOrderDriverGps(order);
 
             if (!skipSystemNotif) {
+                const distText = document.getElementById('inc-distance-badge')?.innerText || '';
                 sendAndroidSystemNotification(
-                    `Order Baru ${order.serviceType.toUpperCase()} • Rp ${formatRupiah(order.fare)}`,
-                    `Penumpang: ${order.paxName} (~${dist} km)\nJemput: ${order.pickup} → ${order.destination}`,
+                    `Order Baru ${String(order.serviceType || 'Bike').toUpperCase()} • Rp ${formatRupiah(order.fare || 0)}`,
+                    `Penumpang: ${order.paxName || 'Penumpang'}${distText ? ` (${distText.replace('Jarak dari posisi Anda: ', '')})` : ''}\nJemput: ${order.pickup || '-'} → ${order.destination || '-'}`,
                     `inc-${order.trxId}-${order.offerSentAt || 0}`,
                     true,
                     order

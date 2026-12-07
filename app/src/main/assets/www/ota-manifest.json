@@ -1,7 +1,7 @@
 {
-  "version": "1.0.3",
+  "version": "1.0.4",
   "minNativeVersionCode": 1,
   "htmlUrl": "https://raw.githubusercontent.com/Tota252/Gageh-Surian-Beta/main/app/src/main/assets/www/index.html",
-  "title": "Pembaruan Fitur Terpasang",
-  "message": "Menu Aktivitas & Chat kini rapi di Pengaturan sebagai daftar kartu, dengan foto langsung tampil di riwayat chat."
+  "title": "Pembaruan Driver & Peta",
+  "message": "Wajib foto formal & aktivasi driver, foto driver di chat & transaksi aktif, serta peta OpenStreetMap tampil normal."
 }

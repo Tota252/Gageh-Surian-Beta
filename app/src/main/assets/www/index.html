@@ -368,8 +368,8 @@
         <div id="view-driver" class="hidden flex-1 flex flex-col bg-slate-50 relative pb-24">
             <div class="bg-slate-900 text-white pt-6 pb-12 px-6 rounded-b-[2.5rem] shadow-lg">
                 <div class="flex items-center justify-between mb-5">
-                    <div class="flex items-center gap-3">
-                        <div class="w-11 h-11 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center font-extrabold text-lg shadow">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div id="drv-header-avatar-wrap" class="w-11 h-11 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center font-extrabold text-lg shadow overflow-hidden shrink-0">
                             <i id="drv-vehicle-icon" class="fas fa-motorcycle"></i>
                         </div>
                         <div>
@@ -465,7 +465,7 @@
                 <div class="w-10 h-1 rounded-full bg-white/40 mx-auto mb-2"></div>
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center text-lg animate-bounce shrink-0 shadow">
+                        <div id="drawer-partner-avatar" class="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center text-lg animate-bounce shrink-0 shadow overflow-hidden">
                             <i class="fas fa-route"></i>
                         </div>
                         <div class="min-w-0">
@@ -655,6 +655,28 @@
                     </label>
                 </div>
             </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Foto Formal Driver (Bahu hingga Wajah) <span class="text-rose-500">*Wajib</span></label>
+                <input type="file" id="reg-drv-formal-photo-input" accept="image/*" class="hidden" onchange="handleDriverRegisterFormalPhoto(this)">
+                <div id="reg-drv-formal-placeholder" onclick="document.getElementById('reg-drv-formal-photo-input').click()" class="border-2 border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 rounded-2xl p-4 text-center cursor-pointer transition">
+                    <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl mx-auto mb-2">
+                        <i class="fas fa-user-tie"></i>
+                    </div>
+                    <p class="text-xs font-extrabold text-slate-800">Upload Foto Formal dari Galeri</p>
+                    <p class="text-[10px] text-slate-500 mt-0.5 leading-relaxed">Tampak jelas dari bahu hingga wajah, rapi, dan terang.</p>
+                </div>
+                <div id="reg-drv-formal-preview-box" class="hidden border-2 border-emerald-400 bg-emerald-50/60 rounded-2xl p-3 flex items-center gap-3">
+                    <img id="reg-drv-formal-preview-img" src="" onclick="openChatImageZoom(this.src)" alt="Preview Foto Formal Driver" class="w-16 h-20 rounded-xl object-cover object-top border border-emerald-300 cursor-pointer shrink-0 bg-slate-200">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-extrabold text-emerald-800"><i class="fas fa-circle-check mr-1"></i>Foto Formal Siap</p>
+                        <p id="reg-drv-formal-file-name" class="text-[10px] text-slate-500 truncate mt-0.5">foto-formal.jpg</p>
+                        <div class="flex items-center gap-2 mt-2">
+                            <button type="button" onclick="document.getElementById('reg-drv-formal-photo-input').click()" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-bold text-slate-700 hover:bg-slate-50">Ganti Foto</button>
+                            <button type="button" onclick="clearDriverRegisterFormalPhoto()" class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-600 hover:bg-rose-100">Hapus</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
             <button type="button" id="btn-register-driver" onclick="registerDriver(this)" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold py-3.5 rounded-xl shadow-lg transition mt-2">
                 Daftar &amp; Masuk Dashboard
             </button>
@@ -769,10 +791,13 @@
         <div id="active-detail-drag-area" class="relative z-40 bg-slate-900 text-white pt-2 pb-3 px-4 shadow-md select-none touch-none cursor-grab active:cursor-grabbing shrink-0">
             <div class="w-12 h-1.5 rounded-full bg-slate-500/80 mx-auto mb-2.5"></div>
             <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-3 min-w-0 flex-1">
+                <div class="flex items-center gap-2.5 min-w-0 flex-1">
                     <button type="button" onclick="closeActiveOrderDetailAnimated()" class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center shrink-0">
                         <i class="fas fa-chevron-down"></i>
                     </button>
+                    <div id="act-partner-avatar" class="w-10 h-10 rounded-full bg-slate-800 text-amber-400 font-extrabold text-sm flex items-center justify-center shrink-0 overflow-hidden border border-slate-700">
+                        <i class="fas fa-user"></i>
+                    </div>
                     <div class="min-w-0 flex-1">
                         <h3 id="act-partner-name" class="font-bold text-sm truncate">Nama Partner</h3>
                         <p id="act-partner-sub" class="text-[11px] text-amber-400 font-mono truncate">ID / Plat Nomor</p>
@@ -842,7 +867,7 @@
         <div id="active-comm-dock" class="relative z-40 shrink-0 px-4 py-3 bg-white border-t border-slate-200 shadow-[0_-4px_14px_rgba(15,23,42,0.06)]">
             <div class="grid grid-cols-2 gap-3">
                 <button type="button" id="btn-open-chat-drawer" onclick="openChatDrawer()" class="relative bg-sky-50 hover:bg-sky-100 border-2 border-sky-200 rounded-2xl p-2.5 flex items-center gap-2.5 text-left shadow-sm transition active:scale-95">
-                    <div class="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center text-base shrink-0 shadow">
+                    <div id="chat-dock-avatar-wrap" class="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center text-base shrink-0 shadow overflow-hidden">
                         <i class="fas fa-comments"></i>
                     </div>
                     <div class="min-w-0">
@@ -881,10 +906,13 @@
         <div id="chat-drawer-drag-area" class="relative z-40 bg-slate-900 text-white pt-2 pb-3 px-4 shadow-md select-none touch-none cursor-grab active:cursor-grabbing shrink-0">
             <div class="w-12 h-1.5 rounded-full bg-slate-500/80 mx-auto mb-2.5"></div>
             <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-3 min-w-0 flex-1">
+                <div class="flex items-center gap-2.5 min-w-0 flex-1">
                     <button type="button" onclick="closeChatDrawerAnimated()" class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center shrink-0" title="Tutup Laci Chat">
                         <i class="fas fa-chevron-down"></i>
                     </button>
+                    <div id="chat-drawer-partner-avatar" class="w-10 h-10 rounded-full bg-sky-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0 overflow-hidden border border-slate-700">
+                        <i class="fas fa-user"></i>
+                    </div>
                     <div class="min-w-0 flex-1">
                         <h3 id="chat-partner-name" class="font-bold text-sm truncate">Obrolan Partner</h3>
                         <p id="chat-partner-sub" class="text-[11px] text-sky-300 font-mono truncate">Chat &amp; Telepon Suara Real-Time</p>
@@ -1258,6 +1286,78 @@
         </div>
     </div>
 
+    <!-- DRIVER WAJIB UPLOAD FOTO FORMAL (TIDAK BISA DITUTUP) -->
+    <div id="modal-driver-photo-required" class="hidden fixed inset-0 bg-slate-950/95 z-[79] flex items-center justify-center p-5 pb-28 overflow-y-auto">
+        <div class="bg-white w-full max-w-sm rounded-3xl p-6 text-center shadow-2xl border-2 border-amber-400 animate-slide-up relative">
+            <div class="w-16 h-16 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-3xl mx-auto mb-3 shadow-sm">
+                <i class="fas fa-user-tie"></i>
+            </div>
+            <span class="inline-block bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full mb-2">Kelengkapan Profil Mitra Driver</span>
+            <h3 class="text-lg font-extrabold text-slate-900">Wajib Upload Foto Formal</h3>
+            <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                Seluruh mitra driver wajib melampirkan foto formal yang tampak jelas dari <strong>bahu hingga wajah</strong> untuk ditampilkan kepada penumpang dan verifikasi Admin Kontrol.
+            </p>
+
+            <input type="file" id="drv-req-formal-photo-input" accept="image/*" class="hidden" onchange="handleMissingDriverFormalPhotoSelect(this)">
+            <div id="drv-req-formal-placeholder" onclick="document.getElementById('drv-req-formal-photo-input').click()" class="mt-4 border-2 border-dashed border-emerald-400 bg-emerald-50/60 hover:bg-emerald-50 rounded-2xl p-5 text-center cursor-pointer transition">
+                <i class="fas fa-image text-3xl text-emerald-600 mb-2"></i>
+                <p class="text-xs font-extrabold text-slate-800">Pilih Foto Formal dari Galeri</p>
+                <p class="text-[10px] text-slate-500 mt-1">Foto wajah hingga bahu terlihat jelas &amp; rapi</p>
+            </div>
+            <div id="drv-req-formal-preview-box" class="hidden mt-4 border-2 border-emerald-500 bg-emerald-50/70 rounded-2xl p-3 text-left flex items-center gap-3">
+                <img id="drv-req-formal-preview-img" src="" onclick="openChatImageZoom(this.src)" alt="Preview Foto Formal" class="w-16 h-20 rounded-xl object-cover object-top border border-emerald-300 cursor-pointer shrink-0 bg-slate-200">
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs font-extrabold text-emerald-800"><i class="fas fa-circle-check mr-1"></i>Foto Dipilih</p>
+                    <p id="drv-req-formal-file-name" class="text-[10px] text-slate-500 truncate mt-0.5">foto-formal.jpg</p>
+                    <button type="button" onclick="document.getElementById('drv-req-formal-photo-input').click()" class="mt-2 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-bold text-slate-700 hover:bg-slate-50">Ganti Foto</button>
+                </div>
+            </div>
+
+            <button type="button" id="btn-save-missing-formal-photo" disabled onclick="saveMissingDriverFormalPhoto(this)" class="w-full mt-4 bg-slate-200 text-slate-500 font-extrabold py-3.5 rounded-xl text-xs transition cursor-not-allowed">
+                Simpan Foto Formal &amp; Lanjutkan
+            </button>
+            <button type="button" onclick="confirmLogout()" class="mt-3 text-[11px] font-bold text-rose-500 hover:underline">
+                Keluar / Ganti Akun Google
+            </button>
+        </div>
+    </div>
+
+    <!-- DRIVER MENUNGGU AKTIVASI ADMIN KONTROL (TIDAK BISA DITUTUP) -->
+    <div id="modal-driver-pending-activation" class="hidden fixed inset-0 bg-slate-950/95 z-[78] flex items-center justify-center p-5 pb-28 overflow-y-auto">
+        <div class="bg-white w-full max-w-sm rounded-3xl p-6 text-center shadow-2xl border-2 border-emerald-500/80 animate-slide-up relative">
+            <div class="w-20 h-24 rounded-2xl overflow-hidden border-2 border-emerald-400 shadow-md mx-auto mb-3 bg-slate-100 flex items-center justify-center">
+                <img id="pending-act-driver-photo" src="" onclick="openChatImageZoom(this.src)" alt="Foto Formal Driver" class="hidden w-full h-full object-cover object-top cursor-pointer">
+                <i id="pending-act-driver-fallback-icon" class="fas fa-user-clock text-3xl text-emerald-600"></i>
+            </div>
+            <span class="inline-flex items-center gap-1.5 bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full mb-2">
+                <span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+                Menunggu Aktivasi Admin Kontrol
+            </span>
+            <h3 id="pending-act-driver-name" class="text-lg font-extrabold text-slate-900">Mitra Driver</h3>
+            <p id="pending-act-driver-meta" class="text-[11px] font-mono text-slate-500 mt-0.5">-</p>
+
+            <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 mt-4 text-left">
+                <p class="text-xs text-slate-800 font-bold leading-relaxed">
+                    Anda sudah berhasil membuat akun driver, Langkah Selanjutnya Silahkan Hubungi Customer Service Untuk Melakukan Proses Aktivasi akun Anda Melalui Ikon Headset dibawah ini
+                </p>
+            </div>
+
+            <button type="button" onclick="openModal('modal-cs')" class="w-full mt-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold py-3.5 rounded-xl shadow-md text-xs flex items-center justify-center gap-2 transition">
+                <i class="fas fa-headset text-sm"></i> Hubungi Customer Service Sekarang
+            </button>
+            <p class="text-[10px] text-slate-400 mt-3 leading-relaxed">
+                Jendela ini akan terbuka otomatis setelah permintaan aktivasi akun Anda diterima oleh Admin Kontrol.
+            </p>
+            <button type="button" onclick="confirmLogout()" class="mt-2 text-[11px] font-bold text-rose-500 hover:underline">
+                Keluar / Ganti Akun Google
+            </button>
+        </div>
+        <div class="fixed bottom-24 right-16 md:right-[calc(50%-160px)] z-[82] pointer-events-none flex items-center gap-1.5 bg-amber-400 text-slate-950 px-3 py-1.5 rounded-full shadow-lg text-[11px] font-extrabold animate-bounce">
+            <span>Ikon Headset CS</span>
+            <i class="fas fa-arrow-down-right"></i>
+        </div>
+    </div>
+
     <!-- MAINTENANCE MODE LOCK SCREEN -->
     <div id="modal-maintenance-mode" class="hidden fixed inset-0 z-[94] bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900 flex flex-col items-center justify-center p-6 text-white text-center overflow-y-auto">
         <div class="w-full max-w-sm bg-white/10 backdrop-blur-md border border-white/15 rounded-3xl p-6 shadow-2xl animate-slide-up">
@@ -1473,7 +1573,8 @@
             const activityOpen = !document.getElementById('modal-activity')?.classList.contains('hidden');
             const chatContactsOpen = !document.getElementById('modal-chat-contacts')?.classList.contains('hidden');
             const chatHistoryOpen = !document.getElementById('modal-chat-history-popup')?.classList.contains('hidden');
-            csBtn.classList.toggle('hidden', detailOpen || chatOpen || callOpen || proofOpen || activityOpen || chatContactsOpen || chatHistoryOpen);
+            const photoReqOpen = !document.getElementById('modal-driver-photo-required')?.classList.contains('hidden');
+            csBtn.classList.toggle('hidden', detailOpen || chatOpen || callOpen || proofOpen || activityOpen || chatContactsOpen || chatHistoryOpen || photoReqOpen);
         };
         window.openModal = function(id) {
             const el = document.getElementById(id);
@@ -1783,12 +1884,27 @@
                     return true;
                 }
             }
+            for (const topId of ['modal-dialog', 'modal-chat-image-zoom', 'modal-cs']) {
+                const topEl = document.getElementById(topId);
+                if (topEl && !topEl.classList.contains('hidden')) {
+                    window.closeModal(topId);
+                    return true;
+                }
+            }
             const forceUpdEl = document.getElementById('modal-force-update');
             if (forceUpdEl && !forceUpdEl.classList.contains('hidden')) {
                 return true;
             }
             const suspendEl = document.getElementById('modal-account-suspended');
             if (suspendEl && !suspendEl.classList.contains('hidden')) {
+                return true;
+            }
+            const photoReqEl = document.getElementById('modal-driver-photo-required');
+            if (photoReqEl && !photoReqEl.classList.contains('hidden')) {
+                return true;
+            }
+            const pendingActEl = document.getElementById('modal-driver-pending-activation');
+            if (pendingActEl && !pendingActEl.classList.contains('hidden')) {
                 return true;
             }
             const modalOrder = [
@@ -3256,6 +3372,7 @@
                             if (role === 'driver') {
                                 setPersistentDriverBalance(d.id, Number(d.balance) || 0);
                                 updateDriverUI(appState.userData);
+                                if (typeof evaluateDriverActivationLock === 'function') evaluateDriverActivationLock(appState.userData, true);
                             } else {
                                 const nameEl = document.getElementById('pax-display-name');
                                 if (nameEl && d.name) nameEl.innerText = d.name;
@@ -4284,13 +4401,14 @@
         function handleAccountDeletedByAdmin() {
             clearSessionState();
             clearAccountSuspendedLock(false);
+            if (typeof clearDriverActivationLocks === 'function') clearDriverActivationLocks();
             lastBridgeSyncSig = '';
             currentWatchedCallTrxId = null;
             appState.role = null; appState.userData = null; appState.activeOrderId = null; appState.activeOrderData = null;
             [unsubDriverDoc, unsubPassengerDoc, unsubDriverTopups, unsubOrders, unsubDriverAssignedOrders, unsubChats, unsubGlobalActiveChat, unsubCalls].forEach(fn => { if (fn) fn(); });
             unsubDriverDoc = unsubPassengerDoc = unsubDriverTopups = unsubOrders = unsubDriverAssignedOrders = unsubChats = unsubGlobalActiveChat = unsubCalls = null;
             stopPartnerLiveLocationListener();
-            ['modal-active-detail', 'modal-incoming-order', 'modal-voice-call', 'modal-topup', 'modal-account-history', 'modal-activity', 'modal-chat-contacts', 'modal-chat-history-popup', 'modal-order-form', 'modal-trx-detail', 'modal-cs', 'modal-driver-register-form', 'modal-driver-auth', 'modal-account-suspended', 'modal-force-update'].forEach(id => closeModal(id));
+            ['modal-active-detail', 'modal-incoming-order', 'modal-voice-call', 'modal-topup', 'modal-account-history', 'modal-activity', 'modal-chat-contacts', 'modal-chat-history-popup', 'modal-order-form', 'modal-trx-detail', 'modal-cs', 'modal-driver-register-form', 'modal-driver-auth', 'modal-account-suspended', 'modal-driver-photo-required', 'modal-driver-pending-activation', 'modal-force-update'].forEach(id => closeModal(id));
             document.getElementById('active-order-drawer').classList.add('hidden');
             document.getElementById('pax-searching-box').classList.add('hidden');
             document.getElementById('view-passenger').classList.add('hidden');
@@ -4950,7 +5068,7 @@
                     driversSnap.forEach(docSnap => {
                         const d = docSnap.data();
                         const drvServer = String(d.server || DEFAULT_ACCOUNT_SERVER).trim();
-                        if (!isAccountSuspendedData(d) && !d.deletedByAdmin && d.status !== 'deleted' && d.isOnline && d.balance >= 1500 && d.vehicle === vehicleNeeded && drvServer === paxServer) {
+                        if (!isAccountSuspendedData(d) && !d.deletedByAdmin && d.status !== 'deleted' && d.activationStatus !== 'pending' && d.isOnline && d.balance >= 1500 && d.vehicle === vehicleNeeded && drvServer === paxServer) {
                             availableDrivers.push({ ...d, distance: calculateDistance(paxLat, paxLng, d.lat || paxLat, d.lng || paxLng) });
                         }
                     });
@@ -5176,8 +5294,150 @@
         };
 
         let pendingDriverGoogleAuth = null;
+        let pendingDriverFormalPhotoDataUrl = '';
+        let pendingDriverFormalPhotoFileName = '';
+        let pendingMissingDriverFormalPhotoDataUrl = '';
+        let pendingMissingDriverFormalPhotoFileName = '';
+        let isDriverPendingActivationLocked = false;
+        const driverPhotoCache = new Map();
+        const driverPhotoFetchInFlight = new Map();
         let activeGoogleSignInResolver = null;
         let activeGoogleSignInTimeout = null;
+
+        function hasDriverFormalPhoto(driver) {
+            return Boolean(driver && isSafeImageSrc(driver.formalPhoto));
+        }
+
+        function isDriverActivatedByAdmin(driver) {
+            if (!driver) return false;
+            return driver.activationStatus === 'approved' || driver.isActivated === true;
+        }
+
+        function setAvatarElementMedia(el, photoSrc, fallbackHtml, enableZoom = false) {
+            if (!el) return;
+            if (isSafeImageSrc(photoSrc)) {
+                const safeAlt = 'Foto Driver';
+                el.innerHTML = `<img src="${photoSrc}" alt="${safeAlt}" class="w-full h-full object-cover object-top ${enableZoom ? 'cursor-pointer' : ''}">`;
+                if (enableZoom) {
+                    const img = el.querySelector('img');
+                    if (img) {
+                        img.onclick = (ev) => {
+                            ev.stopPropagation();
+                            openChatImageZoom(photoSrc);
+                        };
+                    }
+                }
+            } else {
+                el.innerHTML = fallbackHtml;
+            }
+        }
+
+        function getCachedDriverPhotoForOrder(order) {
+            if (!order) return '';
+            if (isSafeImageSrc(order.driverPhoto)) {
+                if (order.driverId) driverPhotoCache.set(order.driverId, order.driverPhoto);
+                return order.driverPhoto;
+            }
+            if (order.driverId && driverPhotoCache.has(order.driverId)) {
+                return driverPhotoCache.get(order.driverId) || '';
+            }
+            return '';
+        }
+
+        async function fetchDriverPhotoById(driverId) {
+            const id = String(driverId || '').trim();
+            if (!id || !db) return '';
+            if (driverPhotoCache.has(id)) return driverPhotoCache.get(id) || '';
+            if (driverPhotoFetchInFlight.has(id)) return driverPhotoFetchInFlight.get(id);
+            const p = (async () => {
+                try {
+                    await ensureFirebaseAuth();
+                    const snap = await getPublicDoc('drivers', id).get();
+                    const d = snap.exists ? snap.data() : null;
+                    const photo = d && isSafeImageSrc(d.formalPhoto) ? d.formalPhoto : (d && isSafeImageSrc(d.photoUrl) ? d.photoUrl : '');
+                    driverPhotoCache.set(id, photo || '');
+                    return photo || '';
+                } catch (_) {
+                    return '';
+                } finally {
+                    driverPhotoFetchInFlight.delete(id);
+                }
+            })();
+            driverPhotoFetchInFlight.set(id, p);
+            return p;
+        }
+
+        function clearDriverActivationLocks() {
+            isDriverPendingActivationLocked = false;
+            pendingMissingDriverFormalPhotoDataUrl = '';
+            pendingMissingDriverFormalPhotoFileName = '';
+            document.getElementById('modal-driver-photo-required')?.classList.add('hidden');
+            document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
+            window.syncFloatingCsVisibility();
+        }
+
+        function evaluateDriverActivationLock(driver, fromRealtimeUpdate = false) {
+            if (!driver || appState.role !== 'driver') {
+                clearDriverActivationLocks();
+                return false;
+            }
+            if (isAccountSuspendedData(driver)) {
+                document.getElementById('modal-driver-photo-required')?.classList.add('hidden');
+                document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
+                return true;
+            }
+            const wasPending = isDriverPendingActivationLocked;
+            if (!hasDriverFormalPhoto(driver)) {
+                isDriverPendingActivationLocked = true;
+                document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
+                document.getElementById('modal-driver-photo-required')?.classList.remove('hidden');
+                if (driver.isOnline && db && driver.id) {
+                    appState.userData.isOnline = false;
+                    getPublicDoc('drivers', driver.id).update({ isOnline: false }).catch(() => {});
+                }
+                window.syncFloatingCsVisibility();
+                return true;
+            }
+            document.getElementById('modal-driver-photo-required')?.classList.add('hidden');
+            if (!isDriverActivatedByAdmin(driver)) {
+                isDriverPendingActivationLocked = true;
+                const photoImg = document.getElementById('pending-act-driver-photo');
+                const fallbackIcon = document.getElementById('pending-act-driver-fallback-icon');
+                const nameEl = document.getElementById('pending-act-driver-name');
+                const metaEl = document.getElementById('pending-act-driver-meta');
+                if (photoImg && isSafeImageSrc(driver.formalPhoto)) {
+                    photoImg.src = driver.formalPhoto;
+                    photoImg.classList.remove('hidden');
+                    fallbackIcon?.classList.add('hidden');
+                }
+                if (nameEl) nameEl.innerText = driver.name || 'Mitra Driver';
+                if (metaEl) metaEl.innerText = `ID: ${driver.id || '-'} • ${driver.plat || '-'} • ${driver.vehicle || 'Bike'}`;
+                document.getElementById('modal-driver-pending-activation')?.classList.remove('hidden');
+                if (driver.isOnline && db && driver.id) {
+                    appState.userData.isOnline = false;
+                    getPublicDoc('drivers', driver.id).update({ isOnline: false }).catch(() => {});
+                }
+                window.syncFloatingCsVisibility();
+                return true;
+            }
+            document.getElementById('modal-driver-pending-activation')?.classList.add('hidden');
+            isDriverPendingActivationLocked = false;
+            window.syncFloatingCsVisibility();
+            if (wasPending && fromRealtimeUpdate && !isLoggingOut) {
+                triggerFeedback('notify');
+                sendAndroidSystemNotification(
+                    'Akun Driver Diaktifkan!',
+                    'Permintaan aktivasi akun Anda telah diterima oleh Admin Kontrol. Silakan aktifkan status Online.',
+                    `drv-activated-${driver.id}`,
+                    false
+                );
+                showDialog(
+                    'Akun Driver Telah Aktif!',
+                    'Selamat! Permintaan aktivasi akun driver Anda telah diterima oleh Admin Kontrol. Sekarang Anda sudah bisa mengaktifkan mode Online dan menerima orderan.'
+                );
+            }
+            return false;
+        }
 
         function withTimeoutPromise(promise, ms, timeoutMessage = 'Waktu tunggu koneksi ke server habis.') {
             return new Promise((resolve, reject) => {
@@ -5450,6 +5710,101 @@
             }
         }
 
+        window.clearDriverRegisterFormalPhoto = () => {
+            pendingDriverFormalPhotoDataUrl = '';
+            pendingDriverFormalPhotoFileName = '';
+            const inputEl = document.getElementById('reg-drv-formal-photo-input');
+            if (inputEl) inputEl.value = '';
+            const prevImg = document.getElementById('reg-drv-formal-preview-img');
+            if (prevImg) prevImg.src = '';
+            document.getElementById('reg-drv-formal-preview-box')?.classList.add('hidden');
+            document.getElementById('reg-drv-formal-placeholder')?.classList.remove('hidden');
+        };
+
+        window.handleDriverRegisterFormalPhoto = async (inputEl) => {
+            const file = inputEl && inputEl.files && inputEl.files[0];
+            if (!file) return;
+            if (file.type && !file.type.startsWith('image/')) {
+                inputEl.value = '';
+                return showDialog('Format Tidak Valid', 'Harap pilih file foto formal (gambar) dari galeri Anda.', 'error');
+            }
+            try {
+                const compressed = await compressImageToDataUrl(file, 640, 0.78);
+                pendingDriverFormalPhotoDataUrl = compressed;
+                pendingDriverFormalPhotoFileName = file.name || 'foto-formal-driver.jpg';
+                const prevImg = document.getElementById('reg-drv-formal-preview-img');
+                const fileNameEl = document.getElementById('reg-drv-formal-file-name');
+                if (prevImg) prevImg.src = compressed;
+                if (fileNameEl) fileNameEl.innerText = pendingDriverFormalPhotoFileName;
+                document.getElementById('reg-drv-formal-placeholder')?.classList.add('hidden');
+                document.getElementById('reg-drv-formal-preview-box')?.classList.remove('hidden');
+            } catch (_) {
+                showDialog('Gagal Memuat Foto', 'Foto tidak dapat diproses. Silakan pilih foto lain dari galeri.', 'error');
+            } finally {
+                inputEl.value = '';
+            }
+        };
+
+        window.handleMissingDriverFormalPhotoSelect = async (inputEl) => {
+            const file = inputEl && inputEl.files && inputEl.files[0];
+            if (!file) return;
+            if (file.type && !file.type.startsWith('image/')) {
+                inputEl.value = '';
+                return showDialog('Format Tidak Valid', 'Harap pilih file foto formal (gambar) dari galeri Anda.', 'error');
+            }
+            try {
+                const compressed = await compressImageToDataUrl(file, 640, 0.78);
+                pendingMissingDriverFormalPhotoDataUrl = compressed;
+                pendingMissingDriverFormalPhotoFileName = file.name || 'foto-formal-driver.jpg';
+                const prevImg = document.getElementById('drv-req-formal-preview-img');
+                const fileNameEl = document.getElementById('drv-req-formal-file-name');
+                const saveBtn = document.getElementById('btn-save-missing-formal-photo');
+                if (prevImg) prevImg.src = compressed;
+                if (fileNameEl) fileNameEl.innerText = pendingMissingDriverFormalPhotoFileName;
+                document.getElementById('drv-req-formal-placeholder')?.classList.add('hidden');
+                document.getElementById('drv-req-formal-preview-box')?.classList.remove('hidden');
+                if (saveBtn) {
+                    saveBtn.disabled = false;
+                    saveBtn.className = 'w-full mt-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3.5 rounded-xl text-xs shadow-lg transition cursor-pointer';
+                }
+            } catch (_) {
+                showDialog('Gagal Memuat Foto', 'Foto tidak dapat diproses. Silakan pilih foto lain dari galeri.', 'error');
+            } finally {
+                inputEl.value = '';
+            }
+        };
+
+        window.saveMissingDriverFormalPhoto = async (btnEl = null) => {
+            if (!appState.userData?.id || !isSafeImageSrc(pendingMissingDriverFormalPhotoDataUrl)) {
+                return showDialog('Foto Belum Dipilih', 'Silakan pilih foto formal (bahu hingga wajah) dari galeri terlebih dahulu.', 'error');
+            }
+            await window.withFirebaseButtonLoading(btnEl, async () => {
+                try {
+                    await ensureFirebaseAuth();
+                    const keepApproved = isDriverActivatedByAdmin(appState.userData);
+                    const nextActivation = keepApproved ? 'approved' : 'pending';
+                    const updateData = {
+                        formalPhoto: pendingMissingDriverFormalPhotoDataUrl,
+                        formalPhotoUpdatedAt: Date.now(),
+                        activationStatus: nextActivation,
+                        isActivated: keepApproved,
+                        isOnline: keepApproved ? !!appState.userData.isOnline : false,
+                        lastSeen: Date.now()
+                    };
+                    await writeDriverDocSafe(appState.userData.id, updateData, true);
+                    appState.userData = { ...appState.userData, ...updateData };
+                    driverPhotoCache.set(appState.userData.id, pendingMissingDriverFormalPhotoDataUrl);
+                    pendingMissingDriverFormalPhotoDataUrl = '';
+                    pendingMissingDriverFormalPhotoFileName = '';
+                    saveSessionState();
+                    updateDriverUI(appState.userData);
+                    evaluateDriverActivationLock(appState.userData, false);
+                } catch (err) {
+                    showDialog('Gagal Menyimpan Foto', `Terjadi kendala saat menyimpan foto: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
+                }
+            }, { fallbackId: 'btn-save-missing-formal-photo', loadingText: 'Menyimpan Foto Formal...' });
+        };
+
         window.toggleLegacyDriverLinkBox = function(forceOpen = null) {
             const box = document.getElementById('drv-link-legacy-box');
             if (!box) return;
@@ -5626,6 +5981,7 @@
         }
 
         function openSeparateDriverRegisterWindow(googleUser) {
+            clearDriverRegisterFormalPhoto();
             setPendingDriverGoogleAuth(googleUser);
             closeModal('modal-driver-auth');
             openModal('modal-driver-register-form');
@@ -5733,6 +6089,9 @@
             const plat = document.getElementById('reg-drv-plat').value.trim().toUpperCase();
             const vehicle = document.querySelector('input[name="reg-drv-vehicle"]:checked').value;
             if (!name || !wa || !plat) return showDialog('Data Tidak Lengkap', 'Harap isi Nama, Nomor WhatsApp aktif, dan Nomor Polisi kendaraan.', 'error');
+            if (!isSafeImageSrc(pendingDriverFormalPhotoDataUrl)) {
+                return showDialog('Foto Formal Wajib Diupload', 'Silakan upload foto formal yang tampak dari bahu hingga wajah dari galeri HP Anda terlebih dahulu.', 'error');
+            }
 
             await window.withFirebaseButtonLoading(btnEl, async () => {
                 try {
@@ -5757,6 +6116,7 @@
                     const driverId = generateRandomCode(6);
                     const currentLoc = getCurrentLocationLabel();
                     const drvFcmToken = getNativeFcmToken();
+                    const formalPhoto = pendingDriverFormalPhotoDataUrl;
                     const newDriver = {
                         id: driverId,
                         name,
@@ -5766,6 +6126,10 @@
                         email: pendingDriverGoogleAuth.email,
                         googleUid: pendingDriverGoogleAuth.uid,
                         photoUrl: pendingDriverGoogleAuth.photoUrl || '',
+                        formalPhoto,
+                        formalPhotoUpdatedAt: Date.now(),
+                        activationStatus: 'pending',
+                        isActivated: false,
                         lastLoginMethod: 'google',
                         balance: 0,
                         isOnline: false,
@@ -5779,6 +6143,8 @@
                         ...(drvFcmToken ? { fcmToken: drvFcmToken } : {})
                     };
                     await writeDriverDocSafe(driverId, newDriver, false);
+                    driverPhotoCache.set(driverId, formalPhoto);
+                    clearDriverRegisterFormalPhoto();
                     await completeDriverLoginSession(newDriver, pendingDriverGoogleAuth);
                 } catch (err) {
                     showDialog('Gagal Mendaftar', `Terjadi kendala server: ${err?.message || 'Periksa koneksi internet Anda.'}`, 'error');
@@ -5891,6 +6257,7 @@
             } else {
                 clearAccountSuspendedLock(false);
             }
+            evaluateDriverActivationLock(appState.userData, false);
             evaluateAdminUpdateState();
             schedulePostStartFcmSync();
             const recentlySaved = fromCacheRestore && appState.lastSavedAt && (Date.now() - appState.lastSavedAt) < 90000;
@@ -5898,7 +6265,7 @@
             if (appState.userData?.id && getPersistentDriverBalance(appState.userData.id, null) === null) {
                 setPersistentDriverBalance(appState.userData.id, Number(appState.userData.balance) || 0);
             }
-            if (!recentlySaved && appState.userData && appState.userData.isOnline && appState.userData.balance >= 1500 && !isAccountSuspendedData(appState.userData) && db) {
+            if (!recentlySaved && appState.userData && appState.userData.isOnline && appState.userData.balance >= 1500 && !isAccountSuspendedData(appState.userData) && hasDriverFormalPhoto(appState.userData) && isDriverActivatedByAdmin(appState.userData) && db) {
                 getPublicDoc('drivers', appState.userData.id).update({
                     isOnline: true, lat: appState.location.lat, lng: appState.location.lng,
                     kecamatan: getCurrentLocationLabel(), currentLocation: getCurrentLocationLabel(), server: getActiveAccountServer(), lastSeen: Date.now()
@@ -5937,11 +6304,12 @@
                 } else {
                     clearAccountSuspendedLock(true);
                 }
+                const lockedByActivation = evaluateDriverActivationLock(appState.userData, !isInitialDriverDocSnap);
                 evaluateAdminUpdateState();
                 saveSessionState();
                 updateDriverUI(appState.userData);
                 applyLocationToUI(getCurrentLocationLabel(), false);
-                if (suspendedNow) {
+                if (suspendedNow || lockedByActivation) {
                     isInitialDriverDocSnap = false;
                     return;
                 }
@@ -6003,7 +6371,11 @@
             document.getElementById('drv-display-plat').innerText = driver.plat;
             document.getElementById('drv-display-id').innerText = `ID: ${driver.id}`;
             document.getElementById('drv-balance').innerText = `Rp ${formatRupiah(driver.balance)}`;
-            document.getElementById('drv-vehicle-icon').className = driver.vehicle === 'Cars' ? 'fas fa-car' : 'fas fa-motorcycle';
+            const headerAvatarWrap = document.getElementById('drv-header-avatar-wrap');
+            if (headerAvatarWrap) {
+                const iconClass = driver.vehicle === 'Cars' ? 'fas fa-car' : 'fas fa-motorcycle';
+                setAvatarElementMedia(headerAvatarWrap, driver.formalPhoto, `<i id="drv-vehicle-icon" class="${iconClass}"></i>`, true);
+            }
             const toggle = document.getElementById('drv-online-toggle'), dot = document.getElementById('drv-status-dot'), title = document.getElementById('drv-status-title'), desc = document.getElementById('drv-status-desc'), radarOff = document.getElementById('drv-radar-offline'), radarOn = document.getElementById('drv-radar-online');
             if (driver.balance < 1500 && driver.isOnline) {
                 toggle.checked = false;
@@ -6028,6 +6400,11 @@
             if (wantOnline && isAccountCurrentlySuspended) {
                 checkbox.checked = false;
                 showAccountSuspendedLock(appState.userData);
+                return;
+            }
+            if (wantOnline && (!hasDriverFormalPhoto(appState.userData) || !isDriverActivatedByAdmin(appState.userData))) {
+                checkbox.checked = false;
+                evaluateDriverActivationLock(appState.userData, false);
                 return;
             }
             if (wantOnline && evaluateAdminUpdateState()) {
@@ -6286,11 +6663,15 @@
                         return showDialog('Orderan Tidak Tersedia', 'Orderan ini sudah diambil driver lain atau dibatalkan.', 'info');
                     }
                     const drvFcmToken = getNativeFcmToken();
+                    const drvFormalPhoto = isSafeImageSrc(appState.userData?.formalPhoto)
+                        ? appState.userData.formalPhoto
+                        : (isSafeImageSrc(appState.userData?.photoUrl) ? appState.userData.photoUrl : '');
                     await getPublicDoc('orders', order.trxId).update({
                         status: 'accepted',
                         driverId: appState.userData.id,
                         driverName: appState.userData.name,
                         driverPlat: appState.userData.plat,
+                        ...(drvFormalPhoto ? { driverPhoto: drvFormalPhoto } : {}),
                         driverLat: drvLat,
                         driverLng: drvLng,
                         driverLocUpdatedAt: Date.now(),
@@ -6303,6 +6684,7 @@
                         driverId: appState.userData.id,
                         driverName: appState.userData.name,
                         driverPlat: appState.userData.plat,
+                        ...(drvFormalPhoto ? { driverPhoto: drvFormalPhoto } : {}),
                         driverLat: drvLat,
                         driverLng: drvLng,
                         ...(drvFcmToken ? { driverFcmToken: drvFcmToken } : {})
@@ -6454,7 +6836,11 @@
                 container.innerHTML = `<div class="p-3 bg-slate-50 rounded-xl space-y-2"><p><span class="text-slate-400 block">ID Transaksi:</span><strong class="font-mono">${item.trxId || '-'}</strong></p><p><span class="text-slate-400 block">ID Driver:</span><strong class="font-mono">${item.driverId || '-'}</strong></p><p><span class="text-slate-400 block">Jenis:</span><strong>Top Up Saldo Mitra</strong></p><p><span class="text-slate-400 block">Nominal:</span><strong class="text-emerald-600 text-sm">Rp ${formatRupiah(item.amount || 0)}</strong></p><p><span class="text-slate-400 block">Status:</span><strong>${String(item.status || '-').toUpperCase()}</strong></p><p><span class="text-slate-400 block">Waktu:</span><strong>${new Date(item.createdAt || Date.now()).toLocaleString('id-ID')}</strong></p>${proofHtml}</div>`;
             } else {
                 const armada = item.vehicleNeeded || item.serviceType || '-';
-                container.innerHTML = `<div class="p-3 bg-slate-50 rounded-xl space-y-2"><p><span class="text-slate-400 block">ID Transaksi:</span><strong class="font-mono">${item.trxId || '-'}</strong></p><p><span class="text-slate-400 block">Layanan:</span><strong>${item.serviceType || '-'} (${armada})</strong></p><p><span class="text-slate-400 block">Penumpang:</span><strong>${item.paxName || '-'}</strong></p><p><span class="text-slate-400 block">Driver:</span><strong>${item.driverName || '-'} (${item.driverPlat || '-'})</strong></p><p><span class="text-slate-400 block">Jemput:</span><strong>${item.pickup || '-'}</strong></p><p><span class="text-slate-400 block">Tujuan:</span><strong>${item.destination || '-'}</strong></p><p><span class="text-slate-400 block">Ongkos:</span><strong class="text-emerald-600 text-sm">Rp ${formatRupiah(item.fare || 0)}</strong></p><p><span class="text-slate-400 block">Status:</span><strong>${String(item.status || '-').toUpperCase()}</strong></p></div>`;
+                const drvPhoto = getCachedDriverPhotoForOrder(item);
+                const drvPhotoBadge = isSafeImageSrc(drvPhoto)
+                    ? `<div class="flex items-center gap-2.5 p-2 rounded-xl bg-white border border-slate-200"><img src="${drvPhoto}" onclick="openChatImageZoom(this.src)" alt="Foto Driver" class="w-11 h-11 rounded-full object-cover object-top cursor-pointer border border-emerald-300 shrink-0"><div class="min-w-0"><p class="font-extrabold text-xs text-slate-900 truncate">${escapeHtml(item.driverName || '-')}</p><p class="text-[10px] font-mono text-slate-500 truncate">${escapeHtml(item.driverPlat || '-')} • ID: ${escapeHtml(item.driverId || '-')}</p></div></div>`
+                    : '';
+                container.innerHTML = `<div class="p-3 bg-slate-50 rounded-xl space-y-2">${drvPhotoBadge}<p><span class="text-slate-400 block">ID Transaksi:</span><strong class="font-mono">${item.trxId || '-'}</strong></p><p><span class="text-slate-400 block">Layanan:</span><strong>${item.serviceType || '-'} (${armada})</strong></p><p><span class="text-slate-400 block">Penumpang:</span><strong>${item.paxName || '-'}</strong></p><p><span class="text-slate-400 block">Driver:</span><strong>${item.driverName || '-'} (${item.driverPlat || '-'})</strong></p><p><span class="text-slate-400 block">Jemput:</span><strong>${item.pickup || '-'}</strong></p><p><span class="text-slate-400 block">Tujuan:</span><strong>${item.destination || '-'}</strong></p><p><span class="text-slate-400 block">Ongkos:</span><strong class="text-emerald-600 text-sm">Rp ${formatRupiah(item.fare || 0)}</strong></p><p><span class="text-slate-400 block">Status:</span><strong>${String(item.status || '-').toUpperCase()}</strong></p></div>`;
             }
             openModal('modal-trx-detail');
         };
@@ -6572,10 +6958,37 @@
                     zoomControl: true,
                     attributionControl: true
                 }).setView([paxLat, paxLng], 15);
-                L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                    maxZoom: 19,
-                    attribution: '&copy; OpenStreetMap'
-                }).addTo(activeOsmMap);
+                const osmTileProviders = [
+                    {
+                        url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+                        opts: { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }
+                    },
+                    {
+                        url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+                        opts: { maxZoom: 19, subdomains: 'abc', attribution: '&copy; OpenStreetMap HOT' }
+                    },
+                    {
+                        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+                        opts: { maxZoom: 19, attribution: '&copy; Esri & OpenStreetMap' }
+                    }
+                ];
+                let osmTileIndex = 0;
+                let osmTileErrCount = 0;
+                let activeTileLayer = L.tileLayer(osmTileProviders[0].url, osmTileProviders[0].opts).addTo(activeOsmMap);
+                const attachTileErrorFallback = (layer) => {
+                    layer.on('tileerror', () => {
+                        osmTileErrCount++;
+                        if (osmTileErrCount >= 4 && osmTileIndex + 1 < osmTileProviders.length) {
+                            osmTileIndex++;
+                            osmTileErrCount = 0;
+                            try { activeOsmMap.removeLayer(activeTileLayer); } catch (_) {}
+                            const nextCfg = osmTileProviders[osmTileIndex];
+                            activeTileLayer = L.tileLayer(nextCfg.url, nextCfg.opts).addTo(activeOsmMap);
+                            attachTileErrorFallback(activeTileLayer);
+                        }
+                    });
+                };
+                attachTileErrorFallback(activeTileLayer);
                 activeOsmMap.on('dragstart zoomstart', () => {
                     if (!osmProgrammaticMove) osmUserInteractedAt = Date.now();
                 });
@@ -6687,6 +7100,41 @@
             }, 320);
         };
 
+        function applyDriverPhotoToActiveOrderIcons(order, drvPhoto) {
+            const drawerAvatarEl = document.getElementById('drawer-partner-avatar');
+            const actAvatarEl = document.getElementById('act-partner-avatar');
+            const chatDockAvatarEl = document.getElementById('chat-dock-avatar-wrap');
+            const chatHeaderAvatarEl = document.getElementById('chat-drawer-partner-avatar');
+
+            if (appState.role === 'passenger') {
+                setAvatarElementMedia(drawerAvatarEl, drvPhoto, '<i class="fas fa-route"></i>', false);
+                setAvatarElementMedia(actAvatarEl, drvPhoto, '<i class="fas fa-motorcycle"></i>', true);
+                setAvatarElementMedia(chatDockAvatarEl, drvPhoto, '<i class="fas fa-comments"></i>', false);
+                setAvatarElementMedia(chatHeaderAvatarEl, drvPhoto, '<i class="fas fa-user"></i>', true);
+            } else {
+                const paxInitial = escapeHtml(String(order?.paxName || 'P').trim().charAt(0).toUpperCase() || 'P');
+                const myDrvPhoto = isSafeImageSrc(appState.userData?.formalPhoto) ? appState.userData.formalPhoto : '';
+                setAvatarElementMedia(drawerAvatarEl, myDrvPhoto, '<i class="fas fa-route"></i>', false);
+                if (actAvatarEl) actAvatarEl.innerHTML = `<span>${paxInitial}</span>`;
+                if (chatDockAvatarEl) chatDockAvatarEl.innerHTML = '<i class="fas fa-comments"></i>';
+                if (chatHeaderAvatarEl) chatHeaderAvatarEl.innerHTML = `<span>${paxInitial}</span>`;
+            }
+        }
+
+        function syncOrderDriverAvatarViews(order) {
+            if (!order) return;
+            const cached = getCachedDriverPhotoForOrder(order);
+            applyDriverPhotoToActiveOrderIcons(order, cached);
+            if (!cached && order.driverId) {
+                fetchDriverPhotoById(order.driverId).then((fetchedPhoto) => {
+                    if (fetchedPhoto && appState.activeOrderData?.trxId === order.trxId) {
+                        appState.activeOrderData.driverPhoto = fetchedPhoto;
+                        applyDriverPhotoToActiveOrderIcons(appState.activeOrderData, fetchedPhoto);
+                    }
+                });
+            }
+        }
+
         function updateActiveDrawerUI(order) {
             const drawerEl = document.getElementById('active-order-drawer');
             drawerEl?.classList.remove('hidden');
@@ -6694,6 +7142,7 @@
             if (cardEl) cardEl.style.transform = '';
             document.getElementById('drawer-service-type').innerText = `${order.serviceType} • Rp ${formatRupiah(order.fare)}`;
             document.getElementById('drawer-status-text').innerText = order.status === 'arrived' ? 'Menuju tujuan • Gesek ke atas buka laci' : 'Driver menuju jemput • Gesek ke atas buka laci';
+            syncOrderDriverAvatarViews(order);
         }
 
         function syncChatDrawerPartnerHeader(order) {
@@ -6707,6 +7156,7 @@
                 if (titleEl) titleEl.innerText = `Chat • ${order.driverName || 'Mitra Driver'}`;
                 if (subEl) subEl.innerText = `${order.driverPlat || 'Driver'} • ${order.trxId || '-'}`;
             }
+            syncOrderDriverAvatarViews(order);
         }
 
         window.openChatDrawer = () => {
@@ -7331,11 +7781,17 @@
                 msgs.sort((a, b) => a.timestamp - b.timestamp);
                 const box = document.getElementById('chat-messages');
                 const notice = `<div class="text-center mb-2"><span class="text-[10px] bg-slate-200 text-slate-600 px-3 py-1 rounded-full">Demi keamanan, pengiriman nomor HP/WA otomatis disembunyikan.</span></div>`;
+                const activeDrvPhoto = getCachedDriverPhotoForOrder(appState.activeOrderData);
                 box.innerHTML = notice + msgs.map(m => {
                     const isMine = m.senderId === appState.userData.id;
                     const imgHtml = m.imageData ? `<img src="${m.imageData}" onclick="openChatImageZoom(this.src)" alt="Foto Chat" class="max-h-52 w-auto rounded-xl cursor-pointer object-cover ${m.text ? 'mb-1.5' : ''}">` : '';
                     const textHtml = m.text ? `<p class="leading-relaxed">${escapeHtml(m.text)}</p>` : '';
-                    return `<div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}"><div class="max-w-[78%] ${m.imageData && !m.text ? 'p-1.5' : 'px-3.5 py-2.5'} rounded-2xl text-xs shadow-sm ${isMine ? 'bg-emerald-600 text-white rounded-br-none' : 'bg-white text-slate-800 rounded-bl-none border border-slate-200'}">${imgHtml}${textHtml}</div><span class="text-[9px] text-slate-400 mt-0.5 px-1">${new Date(m.timestamp).toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'})}</span></div>`;
+                    const timeStr = new Date(m.timestamp).toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'});
+                    const showDrvAvatar = !isMine && appState.role === 'passenger' && isSafeImageSrc(activeDrvPhoto);
+                    if (showDrvAvatar) {
+                        return `<div class="flex items-end gap-1.5 justify-start"><img src="${activeDrvPhoto}" onclick="openChatImageZoom(this.src)" alt="Driver" class="w-6 h-6 rounded-full object-cover object-top shrink-0 border border-slate-300 cursor-pointer mb-4"><div class="flex flex-col items-start max-w-[78%]"><div class="${m.imageData && !m.text ? 'p-1.5' : 'px-3.5 py-2.5'} rounded-2xl text-xs shadow-sm bg-white text-slate-800 rounded-bl-none border border-slate-200">${imgHtml}${textHtml}</div><span class="text-[9px] text-slate-400 mt-0.5 px-1">${timeStr}</span></div></div>`;
+                    }
+                    return `<div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}"><div class="max-w-[78%] ${m.imageData && !m.text ? 'p-1.5' : 'px-3.5 py-2.5'} rounded-2xl text-xs shadow-sm ${isMine ? 'bg-emerald-600 text-white rounded-br-none' : 'bg-white text-slate-800 rounded-bl-none border border-slate-200'}">${imgHtml}${textHtml}</div><span class="text-[9px] text-slate-400 mt-0.5 px-1">${timeStr}</span></div>`;
                 }).join('');
                 box.scrollTop = box.scrollHeight;
             }, (err) => console.error(err));
@@ -7842,6 +8298,8 @@
                     const ticketId = generateRandomCode(16);
                     await getPublicDoc('cs_reports', ticketId).set({
                         ticketId, name, wa, message: msg, role: appState.role || 'guest',
+                        ...(appState.userData?.id ? { accountId: appState.userData.id } : {}),
+                        ...(appState.role === 'driver' && appState.userData?.id ? { driverId: appState.userData.id, driverPlat: appState.userData.plat || '' } : {}),
                         server: getActiveAccountServer(), kecamatan: getCurrentLocationLabel(), createdAt: Date.now()
                     });
                     document.getElementById('cs-name').value = ''; document.getElementById('cs-wa').value = ''; document.getElementById('cs-message').value = '';
@@ -7860,6 +8318,7 @@
                 const prevRole = appState.role, prevUserId = appState.userData && appState.userData.id ? appState.userData.id : null;
                 clearSessionState();
                 clearAccountSuspendedLock(false);
+                if (typeof clearDriverActivationLocks === 'function') clearDriverActivationLocks();
                 window.__appUserDataForCs = null;
                 lastBridgeSyncSig = '';
                 currentWatchedCallTrxId = null;
@@ -7867,7 +8326,7 @@
                 [unsubDriverDoc, unsubPassengerDoc, unsubDriverTopups, unsubOrders, unsubDriverAssignedOrders, unsubChats, unsubGlobalActiveChat, unsubCalls].forEach(fn => { if (fn) fn(); });
                 unsubDriverDoc = unsubPassengerDoc = unsubDriverTopups = unsubOrders = unsubDriverAssignedOrders = unsubChats = unsubGlobalActiveChat = unsubCalls = null;
                 stopPartnerLiveLocationListener();
-                ['modal-account-history', 'modal-activity', 'modal-chat-contacts', 'modal-chat-history-popup', 'modal-active-detail', 'modal-topup', 'modal-order-form'].forEach(id => closeModal(id));
+                ['modal-account-history', 'modal-activity', 'modal-chat-contacts', 'modal-chat-history-popup', 'modal-active-detail', 'modal-topup', 'modal-order-form', 'modal-driver-photo-required', 'modal-driver-pending-activation'].forEach(id => closeModal(id));
                 document.getElementById('active-order-drawer').classList.add('hidden');
                 document.getElementById('pax-searching-box').classList.add('hidden');
                 document.getElementById('view-passenger').classList.add('hidden');
@@ -8075,6 +8534,7 @@
                                 partnerId: partnerId || '-',
                                 partnerName: partnerName || (appState.role === 'driver' ? 'Penumpang' : 'Mitra Driver'),
                                 partnerPlat: appState.role === 'driver' ? '' : (o.driverPlat || ''),
+                                partnerPhoto: appState.role === 'driver' ? '' : getCachedDriverPhotoForOrder(o),
                                 partnerRoleLabel: appState.role === 'driver' ? 'Penumpang' : 'Mitra Driver',
                                 orders: [],
                                 latestOrder: o,
@@ -8083,6 +8543,10 @@
                         }
                         const entry = partnerMap.get(key);
                         entry.orders.push(o);
+                        if (appState.role !== 'driver' && !entry.partnerPhoto) {
+                            const ordPhoto = getCachedDriverPhotoForOrder(o);
+                            if (ordPhoto) entry.partnerPhoto = ordPhoto;
+                        }
                         if (orderTs >= entry.latestTime) {
                             entry.latestTime = orderTs;
                             entry.latestOrder = o;
@@ -8098,6 +8562,21 @@
                     partners.sort((a, b) => (b.latestTime || 0) - (a.latestTime || 0));
                     chatPartnersCache = partners;
                     renderChatContactsList();
+
+                    if (appState.role !== 'driver') {
+                        const missingPhotoPartners = partners.filter(p => !isSafeImageSrc(p.partnerPhoto) && p.partnerId && p.partnerId !== '-');
+                        if (missingPhotoPartners.length > 0) {
+                            await Promise.all(
+                                missingPhotoPartners.slice(0, 20).map(async (p) => {
+                                    const fetched = await fetchDriverPhotoById(p.partnerId);
+                                    if (isSafeImageSrc(fetched)) {
+                                        p.partnerPhoto = fetched;
+                                    }
+                                })
+                            );
+                            renderChatContactsList();
+                        }
+                    }
                 } catch (_) {
                     if (listEl) listEl.innerHTML = '<p class="text-xs text-rose-500 text-center py-8">Gagal memuat daftar chat. Periksa koneksi internet Anda.</p>';
                 }
@@ -8133,11 +8612,14 @@
                     : '';
                 const lastService = partner.latestOrder?.serviceType || 'Order';
                 const lastDate = new Date(partner.latestTime || Date.now()).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+                const avatarHtml = isSafeImageSrc(partner.partnerPhoto)
+                    ? `<img src="${partner.partnerPhoto}" alt="${escapeHtml(partner.partnerName)}" class="w-full h-full object-cover object-top">`
+                    : `${escapeHtml(initial)}`;
                 return `
                     <button type="button" onclick="openPartnerChatHistoryPopup(${idx})" class="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-sky-50/70 border border-slate-200 hover:border-sky-400 transition flex items-center justify-between gap-3 text-left">
                         <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-11 h-11 rounded-full ${appState.role === 'driver' ? 'bg-emerald-600' : 'bg-slate-900'} text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-sm">
-                                ${escapeHtml(initial)}
+                            <div class="w-11 h-11 rounded-full ${appState.role === 'driver' ? 'bg-emerald-600' : 'bg-slate-900'} text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
+                                ${avatarHtml}
                             </div>
                             <div class="min-w-0">
                                 <div class="flex items-center gap-1.5 flex-wrap">
@@ -8179,6 +8661,7 @@
                 return;
             }
 
+            const partnerPhoto = activeChatPopupState.partner?.partnerPhoto || '';
             bodyEl.innerHTML = nonEmptySessions.map(session => {
                 const o = session.order;
                 const dateLabel = new Date(o.createdAt || Date.now()).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -8190,6 +8673,20 @@
                         : '';
                     const textHtml = m.text ? `<p class="leading-relaxed break-words">${escapeHtml(m.text)}</p>` : '';
                     const timeStr = new Date(m.timestamp || Date.now()).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                    if (!isMine && appState.role !== 'driver' && isSafeImageSrc(partnerPhoto)) {
+                        return `
+                            <div class="flex items-end gap-1.5 justify-start">
+                                <img src="${partnerPhoto}" onclick="openChatImageZoom(this.src)" alt="Foto Driver" class="w-5 h-5 rounded-full object-cover object-top shrink-0 border border-slate-300 cursor-pointer mb-4">
+                                <div class="flex flex-col items-start max-w-[82%]">
+                                    <span class="text-[9px] font-bold text-slate-400 px-1 mb-0.5">${escapeHtml(m.senderName || activeChatPopupState.partner?.partnerName || 'Partner')}</span>
+                                    <div class="${hasImage && !m.text ? 'p-1.5' : 'px-3 py-2'} rounded-2xl text-xs shadow-sm bg-white text-slate-800 rounded-bl-none border border-slate-200">
+                                        ${imgHtml}${textHtml}
+                                    </div>
+                                    <span class="text-[9px] text-slate-400 mt-0.5 px-1">${timeStr}</span>
+                                </div>
+                            </div>
+                        `;
+                    }
                     return `
                         <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}">
                             <span class="text-[9px] font-bold text-slate-400 px-1 mb-0.5">${escapeHtml(isMine ? 'Anda' : (m.senderName || activeChatPopupState.partner?.partnerName || 'Partner'))}</span>
@@ -8222,13 +8719,30 @@
             const nameEl = document.getElementById('chat-popup-partner-name');
             const subEl = document.getElementById('chat-popup-partner-sub');
             if (avatarEl) {
-                avatarEl.innerText = String(partner.partnerName || '?').trim().charAt(0).toUpperCase() || '?';
+                avatarEl.classList.add('overflow-hidden');
+                const initial = escapeHtml(String(partner.partnerName || '?').trim().charAt(0).toUpperCase() || '?');
+                setAvatarElementMedia(avatarEl, partner.partnerPhoto, `<span>${initial}</span>`, true);
             }
             if (nameEl) {
                 nameEl.innerText = partner.partnerPlat ? `${partner.partnerName} (${partner.partnerPlat})` : partner.partnerName;
             }
             if (subEl) {
                 subEl.innerText = `${partner.partnerRoleLabel} • ${partner.orders.length} transaksi`;
+            }
+
+            if (appState.role !== 'driver' && !isSafeImageSrc(partner.partnerPhoto) && partner.partnerId && partner.partnerId !== '-') {
+                fetchDriverPhotoById(partner.partnerId).then((fetchedPhoto) => {
+                    if (isSafeImageSrc(fetchedPhoto)) {
+                        partner.partnerPhoto = fetchedPhoto;
+                        if (avatarEl) {
+                            const initial = escapeHtml(String(partner.partnerName || '?').trim().charAt(0).toUpperCase() || '?');
+                            setAvatarElementMedia(avatarEl, fetchedPhoto, `<span>${initial}</span>`, true);
+                        }
+                        if (activeChatPopupState.partner === partner && !activeChatPopupState.loading) {
+                            renderPartnerChatHistoryBody();
+                        }
+                    }
+                });
             }
 
             activeChatPopupState = {
